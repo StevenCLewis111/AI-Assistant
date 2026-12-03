@@ -65,6 +65,10 @@ DEFAULTS = {
         "last_check": "",
         "available": "",
     },
+    "avatar": {
+        "show": True,                                      # the animated Scarlett in the PC window (the phone has its own switch)
+        "look": {},                                        # her colours: {"hair": "#b3122e", "eyes": ..., "skin": ..., "outfit": ...}
+    },
     "history_turns": 16,                                   # recent messages the brain sees
     "debug": False,
 }

@@ -43,6 +43,7 @@ async function start() {
   try {
     const s = await (await api("/api/status")).json();
     showPairing(false); setState("idle", "connected · " + s.brain);
+    if (s.avatar && s.avatar.look && window.Avatar) { Avatar.setLook(s.avatar.look); paintSwatches(); }
     $("about").textContent = `${s.name} ${s.version || ""} on your PC · ${s.skills.length} skills · ${location.host}`;
     if (s.update && !store.get("told-" + s.update, false)) { sys(`Version ${s.update} of ${s.name} is out. Say "update yourself" to install it.`); store.set("told-" + s.update, true); }
     if (!$("chat").children.length) {
@@ -61,10 +62,10 @@ async function send(text) {
   text = (text || "").trim();
   if (!text || busy) return;
   busy = true; $("send").disabled = true; $("input").value = ""; grow();
-  addMsg("user", text);
+  addMsg("user", text); caption("“" + text + "”");
   const bot = addMsg("bot", ""); const body = bot.querySelector(".body");
   setState("think", "thinking…");
-  let answer = "";
+  let answer = "", usedTool = false, failed = false;
   try {
     const r = await api("/api/chat", { text });
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
@@ -78,19 +79,24 @@ async function send(text) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         if (!line.trim()) continue;
         const ev = JSON.parse(line);
-        if (ev.type === "text") { body.textContent += ev.text; setState("speak", "answering…"); scroll(); }
-        else if (ev.type === "tool") { toolLine(bot, ev); setState("think", "using " + ev.name + "…"); }
+        if (ev.type === "text") {
+          body.textContent += ev.text; caption(body.textContent); setState("speak", "answering…"); scroll();
+          if (prefs.speak && window.speechSynthesis) Avatar.setState("think"); else Avatar.speaking(true);   // her lips move with the voice when it's on
+        }
+        else if (ev.type === "tool") { toolLine(bot, ev); usedTool = true; setState("think", "using " + ev.name + "…"); }
+        else if (ev.type === "result") { if (/^Error|didn't|couldn't/i.test(ev.text)) failed = true; }
         else if (ev.type === "confirm") { askConfirm(ev); }
-        else if (ev.type === "error") { body.classList.add("err"); body.textContent += (body.textContent ? "\n" : "") + ev.text; setState("error", "problem"); }
+        else if (ev.type === "error") { failed = true; body.classList.add("err"); body.textContent += (body.textContent ? "\n" : "") + ev.text; setState("error", "problem"); }
         else if (ev.type === "command") { bot.remove(); sys(ev.text); }
-        else if (ev.type === "done") { answer = ev.text; body.textContent = ev.text; }
+        else if (ev.type === "done") { answer = ev.text; body.textContent = ev.text; caption(ev.text); }
       }
     }
     if (!document.querySelector(".dot.error")) setState("idle", "ready");
   } catch (e) {
     if (e.message !== "not paired") { body.classList.add("err"); body.textContent = "Couldn't reach your PC: " + e.message; setState("error", "can't reach your PC"); }
   } finally {
-    busy = false; $("send").disabled = false; scroll();
+    busy = false; $("send").disabled = false; scroll(); Avatar.speaking(false);
+    if (usedTool && !failed && answer) Avatar.setState("happy");
     if (answer) speak(answer);
   }
 }
@@ -98,7 +104,7 @@ async function send(text) {
 // ------------------------------------------------------------------ "Allow this?"
 let confirmId = null;
 function askConfirm(ev) {
-  confirmId = ev.id; $("confirmText").textContent = ev.question; openSheet("confirm");
+  confirmId = ev.id; $("confirmText").textContent = ev.question; openSheet("confirm"); Avatar.setState("confirm");
   if (navigator.vibrate) navigator.vibrate(80);
 }
 async function answerConfirm(yes) {
@@ -122,7 +128,8 @@ function toolLine(bot, ev) {
 }
 function sys(text) { const d = document.createElement("div"); d.className = "msg sys"; d.textContent = text; $("chat").append(d); scroll(); }
 function scroll() { const c = $("chat"); c.scrollTop = c.scrollHeight; }
-function setState(state, text) { $("dot").className = "dot " + state; $("status").textContent = text; }
+function setState(state, text) { $("dot").className = "dot " + state; $("status").textContent = text; if (window.Avatar) Avatar.setState(state); }
+function caption(t) { const c = $("caption"); c.textContent = t.length > 420 ? "…" + t.slice(-420) : t; c.scrollTop = c.scrollHeight; }
 let hintTimer; function hint(t) { $("hint").textContent = t; clearTimeout(hintTimer); hintTimer = setTimeout(() => $("hint").textContent = "", 7000); }
 
 // ------------------------------------------------------------------ typing
@@ -183,15 +190,47 @@ function speak(text) {
   const u = new SpeechSynthesisUtterance(speakable(text));
   const v = voices().find((x) => x.name === prefs.voice); if (v) { u.voice = v; u.lang = v.lang; }
   u.rate = prefs.rate;
-  u.onstart = () => setState("speak", "speaking…");
-  u.onend = () => { setState("idle", "ready"); if (prefs.convo && SR && window.isSecureContext) setTimeout(listen, 250); };
+  u.onstart = () => { setState("speak", "speaking…"); Avatar.speaking(true); };
+  u.onboundary = () => Avatar.pulse();                                     // each spoken word opens her mouth a little wider
+  u.onerror = () => { Avatar.speaking(false); setState("idle", "ready"); };
+  u.onend = () => { Avatar.speaking(false); setState("idle", "ready"); if (prefs.convo && SR && window.isSecureContext) setTimeout(listen, 250); };
   speechSynthesis.speak(u);
 }
+
+// ------------------------------------------------------------------ the avatar: show/hide, face mode, colours
+const PALETTES = {
+  hair: ["#b3122e", "#6b2b16", "#2b1b14", "#d9a441", "#1d1d29", "#7a4fd6"],
+  eyes: ["#2fbf71", "#3b82f6", "#8a5a2b", "#6b7a8f", "#a855f7", "#f5c400"],
+  skin: ["#f7d9c4", "#f2c9a8", "#d9a07a", "#b97a52", "#8a5533", "#5e3a22"],
+  outfit: ["#28498c", "#1f8a3c", "#d9374b", "#2b2f3f", "#7a4fd6", "#f5c400"],
+};
+function paintSwatches() {
+  const box = $("swatches"); box.innerHTML = ""; const cur = Avatar.look();
+  for (const [part, colours] of Object.entries(PALETTES)) {
+    const label = document.createElement("span"); label.textContent = part[0].toUpperCase() + part.slice(1); box.append(label);
+    for (const c of colours) {
+      const b = document.createElement("button"); b.style.background = c; b.setAttribute("aria-label", part + " " + c);
+      if (cur[part] === c) b.className = "on";
+      b.onclick = async () => {
+        Avatar.setLook(Object.assign(Avatar.look(), { [part]: c })); Avatar.react(); paintSwatches();
+        try { await api("/api/avatar", { look: Avatar.look() }); } catch {}
+      };
+      box.append(b);
+    }
+  }
+}
+const showAvatar = (on) => { document.body.classList.toggle("noavatar", !on); if (!on) document.body.classList.remove("face"); };
+prefs.avatar = store.get("avatar", true); prefs.face = store.get("face", false);
+showAvatar(prefs.avatar); document.body.classList.toggle("face", prefs.avatar && prefs.face);
+Avatar.mount($("avatar"));
+$("avatar").onclick = () => Avatar.react();
+$("face").onclick = () => { prefs.face = !document.body.classList.contains("face"); document.body.classList.toggle("face", prefs.face); store.set("face", prefs.face); };
+$("showAvatar").onchange = (e) => { store.set("avatar", prefs.avatar = e.target.checked); showAvatar(prefs.avatar); };
 
 // ------------------------------------------------------------------ settings sheet
 function openSheet(id) { $(id).classList.remove("hidden"); }
 function closeSheet(id) { $(id).classList.add("hidden"); }
-$("gear").onclick = () => { $("speak").checked = prefs.speak; $("convo").checked = prefs.convo; $("rate").value = prefs.rate; fillVoices(); openSheet("settings"); };
+$("gear").onclick = () => { $("showAvatar").checked = prefs.avatar; paintSwatches(); $("speak").checked = prefs.speak; $("convo").checked = prefs.convo; $("rate").value = prefs.rate; fillVoices(); openSheet("settings"); };
 $("closeSettings").onclick = () => closeSheet("settings");
 $("speak").onchange = (e) => store.set("speak", prefs.speak = e.target.checked);
 $("convo").onchange = (e) => store.set("convo", prefs.convo = e.target.checked);

@@ -85,3 +85,12 @@ def test_too_many_wrong_keys_locks_out(phone):
 
 def test_tailscale_mode_listens_only_on_this_pc(phone):
     assert phone_server._server.server_address[0] == "127.0.0.1"
+
+def test_avatar_colours_are_saved_on_the_pc(phone):
+    assert b"window.Avatar" in call(phone + "/avatar.js").read()
+    key = C.get("phone.token")
+    r = json.load(call(phone + "/api/avatar", {"look": {"hair": "#d9a441", "eyes": "red; drop", "skin": "#f7d9c4", "hat": "#000000"}}, key))
+    assert r["look"] == {"hair": "#d9a441", "skin": "#f7d9c4"} and C.get("avatar.look") == r["look"]
+    assert json.load(call(phone + "/api/status", key=key))["avatar"]["look"]["hair"] == "#d9a441"
+    with pytest.raises(urllib.error.HTTPError) as e: call(phone + "/api/avatar", {"look": {"hair": "#000000"}}, "wrong")
+    assert e.value.code == 401

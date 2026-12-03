@@ -8,7 +8,7 @@ It also comes with a **phone app** for your Samsung: talk to her and have her do
 
 **Get her:** download the newest `Scarlett-x.y.z.zip` from the [Releases page](https://github.com/StevenCLewis111/AI-Assistant/releases/latest). After that she updates herself.
 
-This is **version 0.3 = Stages 1–3 + the phone app + tidying files and your movie/TV library** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
+This is **version 0.4 = Stages 1–3 + the phone app + tidying files and your movie/TV library + her animated avatar** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
 Voice, memory and the avatar come next. To rename her, change `assistant_name` in `config/settings.json`.
 
 ## What it does today
@@ -34,6 +34,18 @@ Voice, memory and the avatar come next. To rename her, change `assistant_name` i
 - Type `/help` for commands: `/clear`, `/skills`, `/model qwen3:8b`, `/engine anthropic`, `/debug on`, `/log`, `/quit`.
 
 Try: "How's my PC doing?", "What's new in my downloads?", "Open Spotify", "Run my hello script".
+
+## Animated Scarlett
+
+Scarlett has a face: an original animated character (drawn live, no video) on the phone and beside the chat on the PC.
+She breathes, blinks and looks around; leans in and nods when listening (headset light green), looks up with thinking
+dots while she works (yellow), moves her lips as she talks (blue), smiles when a job's done, looks worried if it fails,
+and raises her brows when she asks **Allow this?**. Tap her and she'll bounce.
+
+- **Phone:** the **◉** button switches to **face mode**: Scarlett fills the screen and her words appear as captions,
+  ideal with *Conversation mode* for talking hands-free. In **Settings** choose her **colours** (hair, eyes, skin,
+  outfit) or hide her. Colours are saved on the PC, so both match.
+- **PC:** Settings > **Show Scarlett** turns her on or off.
 
 ## Tidying your folders
 
@@ -159,8 +171,8 @@ tools/             one file per group of skills: add a file with @tool functions
                    (organize.py: tidying + undo; media.py: movie/TV lookups, genre sorting, library report)
 scripts/           your own automations (.py .bat .ps1) the assistant can run, after asking
 core/phone_server.py  the phone link: serves the phone app, pairing key, streamed answers
-phone/             the phone app (index.html, app.js, style.css, manifest, icons)
-ui/                theme.py (the look), chat_window.py, extras.py (tray + hotkey), fonts/
+phone/             the phone app (index.html, app.js, avatar.js, style.css, manifest, icons)
+ui/                theme.py (the look), chat_window.py, avatar.py + avatar_model.py (animated Scarlett), extras.py, fonts/
 tests/             pytest: run  .venv\Scripts\python -m pytest
 logs/              assistant.log, history.db
 ```

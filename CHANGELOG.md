@@ -2,6 +2,16 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.4.0 (2026-12-03)
+
+- **Animated Scarlett**: an original animated character on the phone and in the PC window. She breathes, blinks,
+  glances around and tilts her head; leans in and nods while listening (her headset light glows green); looks up with
+  thinking dots while working things out; moves her lips with her voice (word by word on the phone); smiles when a job
+  is done, looks worried when something fails, and raises her brows when she asks "Allow this?". Tap her to say hi.
+- **Face mode** on the phone (◉ button): Scarlett fills the screen with captions, made for talking hands-free.
+- **Her colours**: pick hair, eyes, skin and outfit in the phone app's Settings; the PC window matches.
+- Settings on the PC: show or hide her.
+
 ## 0.3.0 (2026-12-03)
 
 - **Tidy folders safely**: sort by type, date, your own rules, or move duplicates to "To delete". She shows the whole plan

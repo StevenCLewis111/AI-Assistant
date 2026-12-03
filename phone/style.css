@@ -64,3 +64,21 @@ textarea { flex: 1; resize: none; max-height: 30vh; min-height: 46px; }
 input[type=range] { padding: 0; accent-color: var(--border); }
 .buttons { display: flex; gap: 10px; margin-top: 12px; } .buttons button { flex: 1; padding: 12px; }
 #confirmText { white-space: pre-wrap; max-height: 55vh; overflow-y: auto; font-size: 14px; background: var(--field); padding: 10px; }
+
+/* ---- the avatar ---- */
+#stage { position: relative; flex: none; height: 30vh; min-height: 170px; margin: -4px 0 -6px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 70%, rgba(34,224,90,.16), transparent 62%); border-bottom: 1px solid var(--panel2); }
+#avatar { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+#caption { display: none; position: absolute; left: 6px; right: 6px; bottom: 6px; max-height: 32%; overflow-y: auto; padding: 8px 10px;
+  background: rgba(13,18,32,.86); border: 1px solid var(--border); font-size: 15px; white-space: pre-wrap; }
+#caption:empty { display: none !important; }
+body.face #stage { flex: 1; height: auto; margin: 0; border: none; }
+body.face #chat { display: none; }
+body.face #caption { display: block; }
+body.face #face { color: var(--border); }
+body.noavatar #stage { display: none; }
+body.noavatar #face { display: none; }
+#swatches { display: grid; grid-template-columns: 52px repeat(6, 1fr); gap: 6px; align-items: center; margin-top: 6px; }
+#swatches span { color: var(--muted); font-size: 13px; }
+#swatches button { height: 30px; padding: 0; border: 2px solid #05070d; border-radius: 50%; width: 30px; justify-self: center; }
+#swatches button.on { border-color: var(--border); box-shadow: 0 0 0 2px var(--border); }

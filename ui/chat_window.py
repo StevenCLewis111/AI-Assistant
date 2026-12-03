@@ -12,7 +12,7 @@ The brain works in a background thread; everything it says comes back through a 
 """
 import os, queue, threading, tkinter as tk
 import config as C, logs, assistant, commands, brain, local_ai, router, phone_server, updater
-import theme as T, extras
+import theme as T, extras, avatar as A
 
 log = logs.get(__name__)
 
@@ -70,6 +70,7 @@ class ChatWindow:
 
     def set_state(self, state, text):
         self.dot.set(state); self.status.configure(text=text)
+        if hasattr(self, "avatar"): self.avatar.set_state(state)
 
     # ---------------------------------------------------------------- Chat page
     def _chat_page(self, page):
@@ -77,6 +78,10 @@ class ChatWindow:
         T.Label(page, f"Enter send · Shift+Enter new line{' · ' + hot + ' show/hide' if hot else ''} · /help commands",
                 kind="small").pack(side="bottom", anchor="w", pady=(6, 0))          # packed first so it's never squeezed out
         row = tk.Frame(page); row.pack(side="bottom", fill="x", pady=(10, 0)); self._bg(row)
+        self.avatar_box = T.Panel(page, pad=0, inner=True)
+        self.avatar = A.AvatarView(self.avatar_box, width=220); self.avatar.pack(side="bottom")
+        T.on_change(lambda: self.avatar.configure(bg=T.PALETTE["panel2"]))
+        if C.get("avatar.show", True): self.avatar_box.pack(side="right", fill="y", padx=(10, 0))
         box = T.Panel(page, pad=0, inner=True); box.pack(fill="both", expand=True)
         self.chat = tk.Text(box, wrap="word", bd=0, padx=14, pady=10, state="disabled", cursor="arrow", height=10)
         sb = tk.Scrollbar(box, command=self.chat.yview); self.chat.configure(yscrollcommand=sb.set)
@@ -126,7 +131,7 @@ class ChatWindow:
         if reply is commands.QUIT: self.quit(); return
         if reply is not None:
             self.say("user", text); self.say("system", reply); self.brain_label.configure(text="brain: " + brain.describe()); return
-        self.say("user", text); self.say("bot", ""); self.busy = True
+        self.say("user", text); self.say("bot", ""); self.busy = True; self._tool_used = self._failed = False
         self.send_btn.set_enabled(False); self.stop_btn.set_enabled(True); self.set_state("think", "thinking…")
         threading.Thread(target=self._work, args=(text,), name="answer", daemon=True).start()
 
@@ -142,19 +147,22 @@ class ChatWindow:
         try:
             while True:
                 kind, value = self.q.get_nowait()
-                if kind == "text": self._append(value); self.set_state("speak", "answering…")
+                if kind == "text": self._append(value); self.set_state("speak", "answering…"); self.avatar.speaking(True)
                 elif kind == "tool":
                     self.say("tool", f"▸ using {value['name']} " + ", ".join(f"{k}={v}" for k, v in value["args"].items()))
-                    self.set_state("think", f"using {value['name']}…")
-                elif kind == "error": self.say("error", "\n" + value); self.set_state("error", "problem — see the message")
+                    self.set_state("think", f"using {value['name']}…"); self._tool_used = True
+                elif kind == "result":
+                    if str(value.get("result", "")).startswith(("Error", "The user said no")): self._failed = True
+                elif kind == "error": self.say("error", "\n" + value); self.set_state("error", "problem — see the message"); self._failed = True
                 elif kind == "status": self.set_state(*value)
                 elif kind == "confirm": self._ask(*value)
                 elif kind == "mirror" and not self.busy:
                     self.say("user", value[0] + "   (from your phone)"); self.say("bot", value[1] + "\n")
                 elif kind == "finished":
                     self.busy = False; self.send_btn.set_enabled(True); self.stop_btn.set_enabled(False)
-                    self._append("\n")
+                    self._append("\n"); self.avatar.speaking(False)
                     if self.dot.state != "error": self.set_state("idle", "ready")
+                    if getattr(self, "_tool_used", False) and not getattr(self, "_failed", False): self.avatar.set_state("happy")
         except queue.Empty: pass
         self.root.after(30, self._pump)
 
@@ -167,13 +175,13 @@ class ChatWindow:
         win = tk.Toplevel(self.root); win.title("Allow this?"); win.configure(bg=T.PALETTE["bg"]); win.transient(self.root)
         win.resizable(False, False)
         p = T.Panel(win, pad=16); p.pack(fill="both", expand=True, padx=8, pady=8)
-        T.Label(p, "Allow this?", kind="title").pack(anchor="w")
+        T.Label(p, "Allow this?", kind="title").pack(anchor="w"); self.avatar.set_state("confirm")
         lines = question.count("\n") + 1
         box = tk.Text(p, width=78, height=min(max(lines, 3), 22), wrap="word", bd=0, padx=10, pady=8); T.style_text(box)
         box.insert("1.0", question); box.configure(state="disabled"); box.pack(anchor="w", pady=(10, 14), fill="both", expand=True)
         row = tk.Frame(p); row.pack(anchor="e"); self._bg(row)
         def pick(yes):
-            answer[0] = yes; done.set(); win.destroy()
+            answer[0] = yes; done.set(); win.destroy(); self.avatar.set_state("think")
         T.Button(row, "No", lambda: pick(False), kind="danger").pack(side="right")
         T.Button(row, "Yes, do it", lambda: pick(True), kind="go").pack(side="right", padx=(0, 8))
         win.protocol("WM_DELETE_WINDOW", lambda: pick(False))
@@ -243,6 +251,10 @@ class ChatWindow:
         self.top_var = tk.BooleanVar(value=bool(C.get("ui.always_on_top")))
         T.Toggle(r, self.top_var, command=lambda: (C.set("ui.always_on_top", self.top_var.get()),
                                                     self.root.attributes("-topmost", self.top_var.get())), inner=True).pack(side="left")
+        r = row(f"Show {self.name}")
+        self.avatar_var = tk.BooleanVar(value=bool(C.get("avatar.show", True)))
+        T.Toggle(r, self.avatar_var, command=self._toggle_avatar, inner=True).pack(side="left")
+        T.Label(r, "  the animated face beside the chat (colours: phone app > Settings)", kind="muted", inner=True).pack(side="left")
         r = row("Step-by-step thinking")
         self.think_var = tk.BooleanVar(value=bool(C.get("brain.thinking")))
         T.Toggle(r, self.think_var, command=lambda: C.set("brain.thinking", self.think_var.get()), inner=True).pack(side="left")
@@ -269,6 +281,11 @@ class ChatWindow:
             have = [f.strip() for f in self.folders_var.get().split(";") if f.strip()]
             if os.path.normpath(d) not in have: have.append(os.path.normpath(d))
             self.folders_var.set("; ".join(have))
+
+    def _toggle_avatar(self):
+        on = self.avatar_var.get(); C.set("avatar.show", on)
+        if on: self.avatar_box.pack(side="right", fill="y", padx=(10, 0), before=self.chat.master)
+        else: self.avatar_box.pack_forget()
 
     # ---------------------------------------------------------------- updates
     def _check_updates(self, quiet=False):

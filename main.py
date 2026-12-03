@@ -78,12 +78,12 @@ def selftest():
     """after an update: does every part of the new version load?"""
     import importlib, router
     bad = list(router.FAILED)
-    for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater"):
+    for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater", "avatar_model"):
         try: importlib.import_module(mod)
         except Exception as e: bad.append(f"{mod}: {e}")
     try:
         import tkinter  # noqa: the window needs it
-        for mod in ("theme", "extras", "chat_window"): importlib.import_module(mod)
+        for mod in ("theme", "extras", "avatar", "chat_window"): importlib.import_module(mod)
     except ImportError: pass
     except Exception as e: bad.append(f"window: {e}")
     if len(router.TOOLS) < 10: bad.append(f"only {len(router.TOOLS)} skills loaded")

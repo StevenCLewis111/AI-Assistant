@@ -15,7 +15,7 @@ API (all JSON):
                                 {"type": "text"|"tool"|"result"|"confirm"|"error"|"done"|"command", ...}
     POST /api/confirm {id, yes} the phone's answer to an "Allow this?" question
 """
-import os, json, time, hmac, secrets, socket, threading, subprocess, shutil, http.server, urllib.parse
+import os, re, json, time, hmac, secrets, socket, threading, subprocess, shutil, http.server, urllib.parse
 import config as C, logs, assistant, commands, history, router, brain
 
 log = logs.get(__name__)
@@ -115,7 +115,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self._authed():
                 self._send(200, {"name": C.get("assistant_name"), "user": C.get("user_name"), "brain": brain.describe(),
                                  "skills": sorted(router.TOOLS), "busy": assistant._turn.locked(),
-                                 "version": __import__("updater").current_version(), "update": C.get("updates.available") or ""})
+                                 "version": __import__("updater").current_version(), "update": C.get("updates.available") or "",
+                                 "avatar": {"look": C.get("avatar.look") or {}}})
             return
         if path == "/api/history":
             if self._authed(): self._send(200, history.recent(30))
@@ -141,6 +142,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             p = _pending.get(str(body.get("id")))
             if not p: self._send(404, {"error": "That question has expired."}); return
             p["yes"] = bool(body.get("yes")); p["event"].set(); self._send(200, {"ok": True}); return
+        if path == "/api/avatar":
+            look = body.get("look") if isinstance(body.get("look"), dict) else {}
+            clean = {k: v for k, v in look.items() if k in ("hair", "eyes", "skin", "outfit") and isinstance(v, str)
+                     and re.fullmatch(r"#[0-9a-fA-F]{6}", v)}
+            C.set("avatar.look", clean); self._send(200, {"ok": True, "look": clean}); return
         if path != "/api/chat": self._send(404, {"error": "not found"}); return
         text = str(body.get("text") or "").strip()[:4000]
         if not text: self._send(400, {"error": "Say something first."}); return
