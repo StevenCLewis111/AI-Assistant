@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#11151f">
+<title>{{NAME}}</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="frame">
+  <header>
+    <h1 id="name">{{NAME}}</h1>
+    <span class="dot" id="dot"></span><span class="status" id="status">connecting…</span>
+    <button class="icon" id="gear" aria-label="Settings">⚙</button>
+  </header>
+
+  <section id="pair" class="panel inner hidden">
+    <h2>Pair with your PC</h2>
+    <p>On your PC, open {{NAME}} → <b>Settings</b> → <b>Phone</b>, turn phone access on, then scan the QR code with this phone's camera.</p>
+    <p class="muted">Or paste the pairing link here:</p>
+    <input id="pairLink" placeholder="https://…#pair=…" autocomplete="off">
+    <button class="go" id="pairBtn">Pair</button>
+  </section>
+
+  <section id="chat" class="panel inner" aria-live="polite"></section>
+
+  <div class="chips" id="chips">
+    <button data-say="How's my PC doing?">How's my PC?</button>
+    <button data-say="Pause the music">Play / pause</button>
+    <button data-say="Turn the volume down">Volume down</button>
+    <button data-say="What's new in my downloads?">New downloads</button>
+    <button data-say="Lock my PC">Lock PC</button>
+  </div>
+
+  <footer>
+    <textarea id="input" rows="1" placeholder="Ask {{NAME}}…" enterkeyhint="send"></textarea>
+    <button class="go" id="send">Send</button>
+    <button class="mic" id="mic" aria-label="Talk">🎤</button>
+  </footer>
+  <div class="hint" id="hint"></div>
+</main>
+
+<div class="sheet hidden" id="settings">
+  <div class="panel">
+    <h2>Settings</h2>
+    <label class="row"><span>Speak replies</span><input type="checkbox" id="speak"><i class="switch"></i></label>
+    <label class="row"><span>Conversation mode</span><input type="checkbox" id="convo"><i class="switch"></i></label>
+    <p class="muted small">Conversation mode: after {{NAME}} answers out loud, the mic opens again so you can keep talking.</p>
+    <label class="row col"><span>Voice</span><select id="voice"></select></label>
+    <label class="row col"><span>Talking speed</span><input type="range" id="rate" min="0.7" max="1.5" step="0.05" value="1"></label>
+    <div class="buttons">
+      <button class="go" id="closeSettings">Done</button>
+      <button class="danger" id="unpair">Unpair</button>
+    </div>
+    <p class="muted small" id="about"></p>
+  </div>
+</div>
+
+<div class="sheet hidden" id="confirm">
+  <div class="panel">
+    <h2>Allow this?</h2>
+    <p id="confirmText"></p>
+    <div class="buttons">
+      <button class="go" id="yes">Yes, do it</button>
+      <button class="danger" id="no">No</button>
+    </div>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

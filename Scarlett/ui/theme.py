@@ -1,0 +1,175 @@
+"""
+theme.py: the assistant's look. Navy panels framed in green, yellow underlined monospace titles, blue buttons,
+green go / red danger buttons, toggle switches and status dots, all in bold Courier Prime (the same palette as Steve's
+Instant Easel app). Colours change live with set_border_hue / set_background_hue (the Theme page).
+"""
+import os, sys, json, colorsys, tkinter as tk
+
+PALETTE = dict(bg="#11151f", panel="#1a2033", panel2="#141a2a", border="#22e05a", title="#f5c400", text="#e8e8ec",
+               muted="#9aa0b4", button="#28498c", button_hi="#335bb0", danger="#d9374b", danger_hi="#ef4b5f", go="#1f8a3c", go_hi="#27a84a",
+               toggle_on="#28a745", toggle_off="#2b3a5c", field="#0d1220", tab="#2b4a8b", tab_active="#1a2033",
+               dot_idle="#6b7280", dot_listen="#22e05a", dot_think="#f5c400", dot_speak="#3b82f6", dot_error="#d9374b")
+FAMILY = "Courier New"
+SCALE = 1.0
+HERE = os.path.dirname(os.path.abspath(__file__))
+THEME_FILE = os.path.join(os.path.dirname(HERE), "config", "theme.json")
+
+def f(size, *extra): return (FAMILY, max(6, int(round(size * SCALE))), "bold", *extra)    # every font is bold
+
+def init_fonts(root, scale=1.0):
+    """load the bundled Courier Prime for this app only (Windows), else fall back to Courier New / a mono font"""
+    global FAMILY, SCALE
+    import tkinter.font as tkf
+    SCALE = scale
+    if sys.platform == "win32":
+        for name in ("CourierPrime-Bold.ttf", "CourierPrime-Regular.ttf"):
+            p = os.path.join(HERE, "fonts", name)
+            if os.path.exists(p):
+                try:
+                    import ctypes; ctypes.windll.gdi32.AddFontResourceExW(p, 0x10, 0)          # FR_PRIVATE: only this app sees it
+                except Exception: pass
+    fams = set(tkf.families(root))
+    for name in ("Courier Prime", "Courier New", "DejaVu Sans Mono", "Liberation Mono"):
+        if name in fams: FAMILY = name; break
+    return FAMILY
+
+# ---------------------------------------------------------------- live colour changes (Settings > Theme)
+_listeners = []
+def on_change(fn): _listeners.append(fn)
+def _notify():
+    for fn in list(_listeners):
+        try: fn()
+        except tk.TclError: _listeners.remove(fn)
+
+def hue_hex(h, s=0.85, v=0.9):
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, s, v); return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+def _hsv(h, s, v): return "#%02x%02x%02x" % tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h % 1.0, s, v))
+
+def set_border_hue(h, notify=True):
+    PALETTE["border"] = hue_hex(h, 0.85, 0.9)
+    if notify: _notify()
+
+def set_background_hue(h, opacity=1.0, notify=True):
+    PALETTE["panel"] = _hsv(h, 0.45, 0.16 + 0.06 * opacity); PALETTE["panel2"] = _hsv(h, 0.45, 0.12 + 0.05 * opacity)
+    PALETTE["field"] = _hsv(h, 0.5, 0.09)
+    if notify: _notify()
+
+def load_saved():
+    """the colours you picked last time (config/theme.json: border hue, background hue, opacity)"""
+    try:
+        with open(THEME_FILE, encoding="utf-8") as fh: t = json.load(fh)
+        if "border_hue" in t: set_border_hue(t["border_hue"], notify=False)
+        if "bg_hue" in t: set_background_hue(t["bg_hue"], t.get("opacity", 1.0), notify=False)
+        return t
+    except (OSError, ValueError): return {}
+
+def save(**values):
+    t = load_saved() if os.path.exists(THEME_FILE) else {}
+    t.update(values); os.makedirs(os.path.dirname(THEME_FILE), exist_ok=True)
+    with open(THEME_FILE, "w", encoding="utf-8") as fh: json.dump(t, fh, indent=2)
+
+def reset():
+    try: os.remove(THEME_FILE)
+    except OSError: pass
+    PALETTE.update(border="#22e05a", panel="#1a2033", panel2="#141a2a", field="#0d1220"); _notify()
+
+# ---------------------------------------------------------------- widgets
+class Panel(tk.Frame):
+    """navy panel framed in the border colour (inner=True: the darker panel inside a panel, thinner frame)"""
+    def __init__(self, master, pad=12, inner=False, **kw):
+        super().__init__(master, highlightthickness=1 if inner else 2, bd=0, padx=pad, pady=pad, **kw)
+        self.inner = inner; self._style(); on_change(self._style)
+    def _style(self):
+        self.configure(bg=PALETTE["panel2" if self.inner else "panel"], highlightbackground=PALETTE["border"], highlightcolor=PALETTE["border"])
+
+class Label(tk.Label):
+    """text on a panel. kind: text | muted | title (yellow, underlined) | big"""
+    SIZES = {"text": 11, "muted": 10, "title": 16, "big": 22, "small": 9}
+    def __init__(self, master, text="", kind="text", inner=False, **kw):
+        size = self.SIZES.get(kind, 11)
+        font = f(size, "underline") if kind == "title" else f(size)
+        super().__init__(master, text=text, font=font, bd=0, **kw)
+        self.kind, self.inner = kind, inner; self._style(); on_change(self._style)
+    def _style(self):
+        fg = {"title": "title", "muted": "muted", "small": "muted"}.get(self.kind, "text")
+        self.configure(bg=PALETTE["panel2" if self.inner else "panel"], fg=PALETTE[fg])
+
+class Button(tk.Label):
+    """flat button. kind: button (blue) | go (green) | danger (red) | tab. Green outline when it has focus."""
+    def __init__(self, master, text, command=None, kind="button", width=None, **kw):
+        super().__init__(master, text=text, font=f(11), padx=14, pady=6, cursor="hand2", bd=0, highlightthickness=2,
+                         takefocus=1, **({"width": width} if width else {}), **kw)
+        self.command, self.kind, self.hover, self.active, self.enabled = command, kind, False, False, True
+        self.bind("<Enter>", lambda e: self._set(hover=True)); self.bind("<Leave>", lambda e: self._set(hover=False))
+        self.bind("<Button-1>", self._click); self.bind("<Return>", self._click); self.bind("<space>", self._click)
+        self._style(); on_change(self._style)
+    def _click(self, e=None):
+        if self.enabled and self.command: self.command()
+    def _set(self, **kw):
+        for k, v in kw.items(): setattr(self, k, v)
+        self._style()
+    def set_enabled(self, on): self._set(enabled=on); self.configure(cursor="hand2" if on else "arrow")
+    def set_active(self, on): self._set(active=on)
+    def _style(self):
+        base = {"go": "go", "danger": "danger", "tab": "tab"}.get(self.kind, "button")
+        hi = {"go": "go_hi", "danger": "danger_hi"}.get(self.kind, "button_hi")
+        if self.kind == "tab" and self.active: bg = PALETTE["tab_active"]
+        else: bg = PALETTE[hi if self.hover and self.enabled else base]
+        if not self.enabled: bg = "#3a3f4e"
+        ring = PALETTE["border"] if (self.active or self.hover) else self.master.cget("bg")
+        self.configure(bg=bg, fg="#ffffff" if self.enabled else "#8b90a0", highlightbackground=ring, highlightcolor=PALETTE["border"])
+
+class Dot(tk.Canvas):
+    """a status dot: idle (grey), listen (green), think (yellow), speak (blue), error (red)"""
+    def __init__(self, master, size=14, inner=False):
+        super().__init__(master, width=size, height=size, highlightthickness=0, bd=0)
+        self.size, self.inner, self.state = size, inner, "idle"; self._style(); on_change(self._style)
+    def set(self, state): self.state = state; self._style()
+    def _style(self):
+        s = self.size; self.configure(bg=PALETTE["panel2" if self.inner else "panel"]); self.delete("all")
+        col = PALETTE.get("dot_" + self.state, PALETTE["dot_idle"])
+        self.create_oval(1, 1, s - 1, s - 1, fill=col, outline="#05070d", width=1)
+        self.create_oval(s * 0.28, s * 0.2, s * 0.5, s * 0.42, fill="#ffffff", outline="", stipple="gray50")
+
+class Toggle(tk.Canvas):
+    """an on/off switch (green when on)"""
+    def __init__(self, master, variable, command=None, inner=False):
+        super().__init__(master, width=46, height=22, highlightthickness=0, bd=0, cursor="hand2")
+        self.var, self.command, self.inner = variable, command, inner
+        self.bind("<Button-1>", self._flip); variable.trace_add("write", lambda *a: self._style()); self._style(); on_change(self._style)
+    def _flip(self, e=None):
+        self.var.set(not self.var.get())
+        if self.command: self.command()
+    def _style(self):
+        on = bool(self.var.get()); self.configure(bg=PALETTE["panel2" if self.inner else "panel"]); self.delete("all")
+        col = PALETTE["toggle_on" if on else "toggle_off"]
+        self.create_oval(2, 2, 20, 20, fill=col, outline=col); self.create_oval(26, 2, 44, 20, fill=col, outline=col)
+        self.create_rectangle(11, 2, 35, 20, fill=col, outline=col)
+        x = 27 if on else 3; self.create_oval(x, 3, x + 16, 19, fill="#ffffff", outline="")
+
+class HueSlider(tk.Canvas):
+    """rainbow slider: drag along a rainbow (or a dark-to-light strip) to pick 0..1"""
+    def __init__(self, master, variable, command=None, rainbow=True, length=420, inner=False):
+        super().__init__(master, width=length, height=22, highlightthickness=0, bd=0, cursor="hand2")
+        self.var, self.command, self.rainbow, self.length, self.inner = variable, command, rainbow, length, inner
+        for ev in ("<Button-1>", "<B1-Motion>"): self.bind(ev, self._drag)
+        self._style(); on_change(self._style)
+    def _drag(self, e):
+        self.var.set(round(min(1.0, max(0.0, (e.x - 6) / (self.length - 12))), 3)); self._style()
+        if self.command: self.command()
+    def _style(self):
+        self.configure(bg=PALETTE["panel2" if self.inner else "panel"]); self.delete("all"); w = self.length - 12
+        for i in range(0, w, 2):
+            t = i / w
+            col = hue_hex(t, 0.85, 0.9) if self.rainbow else _hsv(0.62, 0.45, 0.08 + 0.3 * t)
+            self.create_rectangle(6 + i, 6, 8 + i, 16, fill=col, outline="")
+        self.create_rectangle(6, 6, 6 + w, 16, outline="#05070d")
+        x = 6 + float(self.var.get()) * w
+        self.create_oval(x - 7, 3, x + 7, 19, fill="#ffffff", outline="#05070d", width=2)
+
+def style_text(widget, inner=True):
+    """colour a tk.Text / tk.Entry the theme's way (dark field, light bold text, green focus ring)"""
+    widget.configure(bg=PALETTE["field"], fg=PALETTE["text"], insertbackground=PALETTE["text"], font=f(11), relief="flat",
+                     highlightthickness=1, highlightbackground=PALETTE["panel2" if inner else "panel"], highlightcolor=PALETTE["border"],
+                     selectbackground=PALETTE["button_hi"], selectforeground="#ffffff")

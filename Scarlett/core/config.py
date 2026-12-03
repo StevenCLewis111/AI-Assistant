@@ -1,0 +1,147 @@
+"""
+config.py: settings for the assistant.
+
+    config/settings.json   your choices (made on first run from the defaults below; edit it or use the Settings menu)
+    config/persona.md      who the assistant is and its rules (the system prompt)
+    config/.env            API keys, one per line: ANTHROPIC_API_KEY=...  (never shared, never committed)
+
+    import config as C
+    C.get("brain.engine")          -> "ollama"
+    C.set("brain.engine", "ollama")  (saved straight away)
+"""
+import os, json, copy, threading
+
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # the project folder
+def path(*p): return os.path.join(APP, *p)
+
+SETTINGS_FILE = path("config", "settings.json")
+PERSONA_FILE = path("config", "persona.md")
+ENV_FILE = path("config", ".env")
+
+DEFAULTS = {
+    "assistant_name": "Scarlett",                             # what the assistant is called (and, later, its wake word)
+    "user_name": "Steve",
+    "brain": {
+        # ollama     the assistant's own local brain (Ollama on this PC; runs on the Arc A380). The default.
+        # llama      a llama-server you run yourself, at "url"
+        # openai     any OpenAI-compatible service (OpenAI, LM Studio, ...) at "url", key OPENAI_API_KEY
+        # anthropic  Claude, key ANTHROPIC_API_KEY
+        "engine": "ollama",
+        "model": "llama3.2:3b",                            # ~2 GB, fits the A380's 6 GB with room to spare; try "qwen3:8b" for smarter + slower
+        "url": "http://127.0.0.1:8080/v1",
+        "ollama_url": "http://127.0.0.1:11434/v1",
+        "temperature": 0.6,
+        "thinking": False,                                 # let Qwen think step by step before answering (smarter, much slower)
+        "max_tokens": 1024,
+    },
+    "tools": {
+        "allowed_folders": ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures", "~/Videos", "~/Music"],   # file tools can't look outside these
+        "max_tool_rounds": 5,                              # tool calls the brain may make for one question
+    },
+    "ui": {
+        "hotkey": "ctrl+alt+space",                        # shows / hides the window from any app
+        "tray": True,
+        "text_scale": 1.0,
+        "always_on_top": False,
+    },
+    "organize": {
+        "rules": [],                                       # your own: [{"match": "*invoice*", "to": "C:\\Users\\steve\\Documents\\Finances"}]
+    },
+    "media": {
+        "library": "",                                     # where sorted movies/shows go; empty = inside the folder being tidied
+        "rename": True,                                    # tidy names: "The Expanse - S02E05 - Home.mkv", "Arrival (2016).mkv"
+        "genre_order": [],                                 # which genre wins when a title has several; empty = Scarlett's order
+    },
+    "phone": {
+        "enabled": False,                                  # Settings > Phone turns this on
+        "network": "tailscale",                            # tailscale: private https address that works anywhere (voice works)
+                                                           # wifi: plain address on your home Wi-Fi only (type or use the keyboard mic)
+        "port": 8765,
+        "token": "",                                       # the pairing key (made when you first pair; "New pairing code" replaces it)
+    },
+    "updates": {
+        "repo": "StevenCLewis111/Scarlett",                # where new versions come from (GitHub releases)
+        "auto_check": True,                                # look once a day and say when there's a new version
+        "last_check": "",
+        "available": "",
+    },
+    "history_turns": 16,                                   # recent messages the brain sees
+    "debug": False,
+}
+
+_lock = threading.RLock()
+_data = None
+
+def _merge(base, mine):
+    out = copy.deepcopy(base)
+    for k, v in (mine or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+def load():
+    """settings.json over the defaults (a missing or broken file = the defaults, written back so you can edit it)"""
+    global _data
+    with _lock:
+        mine = {}
+        if os.path.exists(SETTINGS_FILE):
+            try:
+                with open(SETTINGS_FILE, encoding="utf-8") as f: mine = json.load(f)
+            except (OSError, ValueError): mine = {}
+        _data = _merge(DEFAULTS, mine)
+        if not os.path.exists(SETTINGS_FILE): save()
+        return _data
+
+def save():
+    with _lock:
+        os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+        tmp = SETTINGS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f: json.dump(_data, f, indent=2)
+        os.replace(tmp, SETTINGS_FILE)
+
+def get(key, default=None):
+    """a setting by dotted name: get("brain.port")"""
+    node = _data if _data is not None else load()
+    for part in key.split("."):
+        if not isinstance(node, dict) or part not in node: return default
+        node = node[part]
+    return node
+
+def set(key, value, persist=True):
+    with _lock:
+        node = _data if _data is not None else load()
+        parts = key.split(".")
+        for part in parts[:-1]: node = node.setdefault(part, {})
+        node[parts[-1]] = value
+        if persist: save()
+
+def env(name, default=""):
+    """an API key: the real environment first, then config/.env"""
+    if os.environ.get(name): return os.environ[name]
+    if os.path.exists(ENV_FILE):
+        with open(ENV_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.strip() == name: return v.strip().strip('"').strip("'")
+    return default
+
+def set_env(name, value):
+    """save an API key into config/.env (replacing the old line, keeping the rest)"""
+    lines = []
+    if os.path.exists(ENV_FILE):
+        with open(ENV_FILE, encoding="utf-8") as f: lines = [l for l in f.read().splitlines() if not l.strip().startswith(name + "=")]
+    lines.append(f"{name}={value}")
+    os.makedirs(os.path.dirname(ENV_FILE), exist_ok=True)
+    with open(ENV_FILE, "w", encoding="utf-8") as f: f.write("\n".join(lines) + "\n")
+
+def persona():
+    """the system prompt: persona.md with {name} and {user} filled in"""
+    try:
+        with open(PERSONA_FILE, encoding="utf-8") as f: text = f.read()
+    except OSError:
+        text = "You are {name}, a helpful desktop assistant for {user}. Answer clearly and briefly."
+    return text.replace("{name}", get("assistant_name", "Scarlett")).replace("{user}", get("user_name", "you"))
+
+def allowed_folders():
+    return [os.path.abspath(os.path.expanduser(p)) for p in get("tools.allowed_folders", [])]

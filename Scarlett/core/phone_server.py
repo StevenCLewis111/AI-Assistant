@@ -1,0 +1,198 @@
+"""
+phone_server.py: lets Scarlett's phone app talk to her on this PC.
+
+It serves the phone app itself (the phone/ folder) and a small private API. Every API call must carry the pairing key
+(Authorization: Bearer <key>); the key travels inside the QR code you scan in Settings > Phone and is never logged.
+
+    network "tailscale"  listens on 127.0.0.1 only; Tailscale Serve puts it at https://<pc>.<tailnet>.ts.net for your devices
+                         (secure address, so the phone's microphone works, at home or away)
+    network "wifi"       listens on your home network at http://<pc ip>:8765 (typing, or the keyboard's own mic button)
+
+API (all JSON):
+    GET  /api/status            name, brain, skills
+    GET  /api/history           this conversation so far
+    POST /api/chat {text}       the answer, streamed as one JSON event per line:
+                                {"type": "text"|"tool"|"result"|"confirm"|"error"|"done"|"command", ...}
+    POST /api/confirm {id, yes} the phone's answer to an "Allow this?" question
+"""
+import os, json, time, hmac, secrets, socket, threading, subprocess, shutil, http.server, urllib.parse
+import config as C, logs, assistant, commands, history, router, brain
+
+log = logs.get(__name__)
+PHONE_DIR = C.path("phone")
+FONT_DIR = C.path("ui", "fonts")
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".ttf": "font/ttf"}
+
+_server, _thread = None, None
+_pending = {}                     # confirm id -> {"event": Event, "yes": bool}
+_fails = {}                       # ip -> [times of wrong keys]
+listeners = []                    # fn(question, answer): the PC window shows phone conversations too
+
+# ---------------------------------------------------------------- pairing
+def token(new=False):
+    t = C.get("phone.token")
+    if new or not t:
+        t = secrets.token_urlsafe(24); C.set("phone.token", t); _pending.clear()
+        log.info("new phone pairing key made")
+    return t
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: s.connect(("10.255.255.255", 1)); return s.getsockname()[0]       # no packet is sent; this just picks the Wi-Fi address
+    except OSError: return "127.0.0.1"
+    finally: s.close()
+
+def tailscale_exe():
+    exe = shutil.which("tailscale")
+    if exe: return exe
+    p = os.path.expandvars(r"%ProgramFiles%\Tailscale\tailscale.exe")
+    return p if os.path.exists(p) else None
+
+def tailscale_name():
+    """this PC's Tailscale address name, e.g. desktop-umbgn06.tail1234.ts.net (None if Tailscale isn't set up)"""
+    exe = tailscale_exe()
+    if not exe: return None
+    try:
+        out = subprocess.run([exe, "status", "--json"], capture_output=True, text=True, timeout=10,
+                             creationflags=0x08000000 if os.name == "nt" else 0).stdout
+        return (json.loads(out).get("Self", {}).get("DNSName") or "").rstrip(".") or None
+    except (OSError, ValueError, subprocess.TimeoutExpired): return None
+
+def tailscale_serve():
+    """publish Scarlett at https://<pc>.<tailnet>.ts.net to your own devices only (stays on after restarts)"""
+    exe = tailscale_exe()
+    if not exe: return False, "Tailscale isn't installed on this PC. Get it from tailscale.com/download, sign in, then try again."
+    r = subprocess.run([exe, "serve", "--bg", str(C.get("phone.port"))], capture_output=True, text=True, timeout=60,
+                       creationflags=0x08000000 if os.name == "nt" else 0)
+    text = (r.stdout + r.stderr).strip()
+    log.info("tailscale serve: %s", text[:500])
+    if r.returncode != 0: return False, text or "Tailscale Serve didn't start."
+    return True, text
+
+def address():
+    """the address the phone should open (None when Tailscale mode isn't ready yet)"""
+    if C.get("phone.network") == "tailscale":
+        name = tailscale_name(); return f"https://{name}/" if name else None
+    return f"http://{lan_ip()}:{C.get('phone.port')}/"
+
+def pairing_link():
+    a = address(); return a and f"{a}#pair={token()}"
+
+# ---------------------------------------------------------------- the server
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "Scarlett"
+    def log_message(self, fmt, *args): log.debug("phone %s %s", self.client_address[0], fmt % args)
+
+    # ------------- helpers
+    def _send(self, code, body=b"", ctype="application/json", extra=None):
+        if isinstance(body, (dict, list)): body = json.dumps(body).encode()
+        elif isinstance(body, str): body = body.encode()
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+
+    def _authed(self):
+        ip = self.client_address[0]; now = time.time()
+        recent = [t for t in _fails.get(ip, []) if now - t < 300]
+        if len(recent) >= 10: self._send(429, {"error": "Too many wrong keys. Wait 5 minutes."}); return False
+        given = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+        if given and C.get("phone.token") and hmac.compare_digest(given, C.get("phone.token")): return True
+        _fails[ip] = recent + [now]; log.warning("phone: wrong or missing key from %s", ip)
+        self._send(401, {"error": "Not paired. Scan the QR code in Scarlett's Settings > Phone."}); return False
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 100_000: return {}
+        try: return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError: return {}
+
+    # ------------- GET: the app's files, status, history
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/status":
+            if self._authed():
+                self._send(200, {"name": C.get("assistant_name"), "user": C.get("user_name"), "brain": brain.describe(),
+                                 "skills": sorted(router.TOOLS), "busy": assistant._turn.locked(),
+                                 "version": __import__("updater").current_version(), "update": C.get("updates.available") or ""})
+            return
+        if path == "/api/history":
+            if self._authed(): self._send(200, history.recent(30))
+            return
+        if path in ("/", "/index.html"): path = "/index.html"
+        if path.startswith("/fonts/"): folder, name = FONT_DIR, path[7:]
+        else: folder, name = PHONE_DIR, path.lstrip("/")
+        full = os.path.realpath(os.path.join(folder, name))
+        if not full.startswith(os.path.realpath(folder) + os.sep) or not os.path.isfile(full):
+            self._send(404, {"error": "not found"}); return
+        with open(full, "rb") as f: data = f.read()
+        if name == "index.html": data = data.replace(b"{{NAME}}", C.get("assistant_name", "Scarlett").encode())
+        if name == "manifest.webmanifest": data = data.replace(b"{{NAME}}", C.get("assistant_name", "Scarlett").encode())
+        self._send(200, data, TYPES.get(os.path.splitext(name)[1], "application/octet-stream"),
+                   {"Cache-Control": "no-cache"})
+
+    # ------------- POST: chat and confirm
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        if not self._authed(): return
+        body = self._body()
+        if path == "/api/confirm":
+            p = _pending.get(str(body.get("id")))
+            if not p: self._send(404, {"error": "That question has expired."}); return
+            p["yes"] = bool(body.get("yes")); p["event"].set(); self._send(200, {"ok": True}); return
+        if path != "/api/chat": self._send(404, {"error": "not found"}); return
+        text = str(body.get("text") or "").strip()[:4000]
+        if not text: self._send(400, {"error": "Say something first."}); return
+
+        self.send_response(200); self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store"); self.end_headers()
+        lock = threading.Lock()
+        def emit(obj):
+            with lock:
+                self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode()); self.wfile.flush()
+
+        reply = commands.handle(text)
+        if reply is not None:
+            emit({"type": "command", "text": "Close the app on your phone instead." if reply is commands.QUIT else reply}); return
+
+        def confirm(question):
+            cid = secrets.token_hex(6); p = {"event": threading.Event(), "yes": False}; _pending[cid] = p
+            emit({"type": "confirm", "id": cid, "question": question})
+            answered = p["event"].wait(120); _pending.pop(cid, None)
+            return answered and p["yes"]
+
+        log.info("phone asks: %s", text[:200]); answer = ""
+        try:
+            for kind, value in assistant.respond(text, confirm=confirm):
+                if kind == "text": emit({"type": "text", "text": value})
+                elif kind == "tool": emit({"type": "tool", "name": value["name"], "args": value["args"]})
+                elif kind == "result": emit({"type": "result", "name": value["name"], "text": value["result"][:600]})
+                elif kind == "error": emit({"type": "error", "text": value})
+                elif kind == "done": answer = value; emit({"type": "done", "text": value})
+        except (BrokenPipeError, ConnectionResetError):
+            log.info("phone hung up mid-answer"); brain.stop()
+        for fn in list(listeners):
+            try: fn(text, answer)
+            except Exception: log.exception("phone listener failed")
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+def start():
+    """start listening (Settings > Phone, or at start-up when phone.enabled). Returns the address to open on the phone."""
+    global _server, _thread
+    stop(); token()
+    host = "127.0.0.1" if C.get("phone.network") == "tailscale" else "0.0.0.0"
+    _server = Server((host, int(C.get("phone.port"))), Handler)
+    _thread = threading.Thread(target=_server.serve_forever, name="phone server", daemon=True); _thread.start()
+    log.info("phone server on %s:%s (%s)", host, C.get("phone.port"), C.get("phone.network"))
+    return address()
+
+def stop():
+    global _server
+    if _server:
+        _server.shutdown(); _server.server_close(); _server = None; log.info("phone server stopped")
+
+def running(): return _server is not None
