@@ -17,7 +17,7 @@ def write(path, text):
 def read(path):
     with open(path, encoding="utf-8") as f: return f.read()
 
-def zip_dir(folder, top="StevenCLewis111-Scarlett-1a2b3c"):
+def zip_dir(folder, top="StevenCLewis111-AI-Assistant-1a2b3c"):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for d, _, files in os.walk(folder):
@@ -48,7 +48,7 @@ def world(tmp_path, monkeypatch):
     class GitHub(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_GET(self):
-            if self.path == "/repos/StevenCLewis111/Scarlett/releases/latest":
+            if self.path == "/repos/StevenCLewis111/AI-Assistant/releases/latest":
                 body = json.dumps({"tag_name": "v0.4.0", "name": "Scarlett 0.4.0", "body": "- Voice on the PC\n- Faster replies",
                                    "html_url": "https://github.com/x", "published_at": "2026-12-10T00:00:00Z", "assets": [],
                                    "zipball_url": f"http://127.0.0.1:{self.server.server_address[1]}/zip"}).encode()

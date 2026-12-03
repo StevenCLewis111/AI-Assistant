@@ -95,6 +95,8 @@ def _get(url, raw=False):
 
 def check(root=None):
     """the newest release vs this copy"""
+    if (C.get("updates.repo") or "").lower() == "stevenclewis111/scarlett":          # the name used before the repo existed
+        C.set("updates.repo", "StevenCLewis111/AI-Assistant")
     rel = _get(f"{API}/repos/{C.get('updates.repo')}/releases/latest")
     tag = rel.get("tag_name") or "0.0.0"
     asset = next((a for a in rel.get("assets") or [] if a["name"].lower().endswith(".zip")), None)

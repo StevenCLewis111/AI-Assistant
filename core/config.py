@@ -60,7 +60,7 @@ DEFAULTS = {
         "token": "",                                       # the pairing key (made when you first pair; "New pairing code" replaces it)
     },
     "updates": {
-        "repo": "StevenCLewis111/Scarlett",                # where new versions come from (GitHub releases)
+        "repo": "StevenCLewis111/AI-Assistant",                # where new versions come from (GitHub releases)
         "auto_check": True,                                # look once a day and say when there's a new version
         "last_check": "",
         "available": "",
