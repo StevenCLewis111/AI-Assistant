@@ -8,7 +8,7 @@ It also comes with a **phone app** for your Samsung: talk to her and have her do
 
 **Get her:** download the newest `Scarlett-x.y.z.zip` from the [Releases page](https://github.com/StevenCLewis111/AI-Assistant/releases/latest). After that she updates herself.
 
-This is **version 0.4 = Stages 1–3 + the phone app + tidying files and your movie/TV library + her animated avatar** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
+This is **version 0.5 = Stages 1–3 + the phone app + tidying files and your movie/TV library + her full-body animated avatar** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
 Voice, memory and the avatar come next. To rename her, change `assistant_name` in `config/settings.json`.
 
 ## What it does today
@@ -37,7 +37,9 @@ Try: "How's my PC doing?", "What's new in my downloads?", "Open Spotify", "Run m
 
 ## Animated Scarlett
 
-Scarlett has a face: an original animated character (drawn live, no video) on the phone and beside the chat on the PC.
+Scarlett has a whole body: an original animated character (drawn live, no video) on the phone and beside the chat on the PC.
+Show her **close-up**, **full body**, or **auto** (zooms in while she talks or listens, full body otherwise), and she gestures:
+waves hello, hand on chin to think, types on a glowing screen while working, talks with her hands, cheers, shrugs.
 She breathes, blinks and looks around; leans in and nods when listening (headset light green), looks up with thinking
 dots while she works (yellow), moves her lips as she talks (blue), smiles when a job's done, looks worried if it fails,
 and raises her brows when she asks **Allow this?**. Tap her and she'll bounce.

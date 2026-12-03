@@ -67,6 +67,7 @@ DEFAULTS = {
     },
     "avatar": {
         "show": True,                                      # the animated Scarlett in the PC window (the phone has its own switch)
+        "view": "auto",                                    # auto (close-up to talk, full body otherwise) | close | full
         "look": {},                                        # her colours: {"hair": "#b3122e", "eyes": ..., "skin": ..., "outfit": ...}
     },
     "history_turns": 16,                                   # recent messages the brain sees

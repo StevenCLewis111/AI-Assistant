@@ -79,7 +79,7 @@ class ChatWindow:
                 kind="small").pack(side="bottom", anchor="w", pady=(6, 0))          # packed first so it's never squeezed out
         row = tk.Frame(page); row.pack(side="bottom", fill="x", pady=(10, 0)); self._bg(row)
         self.avatar_box = T.Panel(page, pad=0, inner=True)
-        self.avatar = A.AvatarView(self.avatar_box, width=220); self.avatar.pack(side="bottom")
+        self.avatar = A.AvatarView(self.avatar_box, width=230); self.avatar.pack(fill="both", expand=True)
         T.on_change(lambda: self.avatar.configure(bg=T.PALETTE["panel2"]))
         if C.get("avatar.show", True): self.avatar_box.pack(side="right", fill="y", padx=(10, 0))
         box = T.Panel(page, pad=0, inner=True); box.pack(fill="both", expand=True)
@@ -150,7 +150,7 @@ class ChatWindow:
                 if kind == "text": self._append(value); self.set_state("speak", "answering…"); self.avatar.speaking(True)
                 elif kind == "tool":
                     self.say("tool", f"▸ using {value['name']} " + ", ".join(f"{k}={v}" for k, v in value["args"].items()))
-                    self.set_state("think", f"using {value['name']}…"); self._tool_used = True
+                    self.set_state("think", f"using {value['name']}…"); self._tool_used = True; self.avatar.set_state("work")
                 elif kind == "result":
                     if str(value.get("result", "")).startswith(("Error", "The user said no")): self._failed = True
                 elif kind == "error": self.say("error", "\n" + value); self.set_state("error", "problem — see the message"); self._failed = True
@@ -254,7 +254,11 @@ class ChatWindow:
         r = row(f"Show {self.name}")
         self.avatar_var = tk.BooleanVar(value=bool(C.get("avatar.show", True)))
         T.Toggle(r, self.avatar_var, command=self._toggle_avatar, inner=True).pack(side="left")
-        T.Label(r, "  the animated face beside the chat (colours: phone app > Settings)", kind="muted", inner=True).pack(side="left")
+        self._view_btns = {}
+        for key, text in (("auto", "Auto"), ("close", "Close-up"), ("full", "Full body")):
+            b = T.Button(r, text, lambda k=key: self._pick_view(k), kind="tab"); b.pack(side="left", padx=(8 if key == "auto" else 0, 6))
+            b.set_active((C.get("avatar.view") or "auto") == key); self._view_btns[key] = b
+        T.Label(r, " (colours: phone app > Settings)", kind="muted", inner=True).pack(side="left")
         r = row("Step-by-step thinking")
         self.think_var = tk.BooleanVar(value=bool(C.get("brain.thinking")))
         T.Toggle(r, self.think_var, command=lambda: C.set("brain.thinking", self.think_var.get()), inner=True).pack(side="left")
@@ -281,6 +285,10 @@ class ChatWindow:
             have = [f.strip() for f in self.folders_var.get().split(";") if f.strip()]
             if os.path.normpath(d) not in have: have.append(os.path.normpath(d))
             self.folders_var.set("; ".join(have))
+
+    def _pick_view(self, key):
+        C.set("avatar.view", key)
+        for k, b in self._view_btns.items(): b.set_active(k == key)
 
     def _toggle_avatar(self):
         on = self.avatar_var.get(); C.set("avatar.show", on)

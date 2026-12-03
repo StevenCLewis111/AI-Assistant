@@ -2,6 +2,15 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.5.0 (2026-12-03)
+
+- **Full-body Scarlett** with gestures: she waves hello (and when you tap her), puts a hand to her chin while thinking,
+  types on a glowing screen while she works, talks with her hands, clasps her hands to listen, raises a palm to ask
+  "Allow this?", throws her arms up when a job's done and shrugs when something fails. She shifts her weight while idle.
+- **Choose how she's shown**: Close-up, Full body, or **Auto**, which zooms in smoothly while she talks or listens and
+  pulls back to her whole body the rest of the time. Phone: Settings > Show her as. PC: Settings > Show Scarlett.
+- The PC avatar panel now fills the height beside the chat.
+
 ## 0.4.0 (2026-12-03)
 
 - **Animated Scarlett**: an original animated character on the phone and in the PC window. She breathes, blinks,

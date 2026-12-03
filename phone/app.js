@@ -83,7 +83,7 @@ async function send(text) {
           body.textContent += ev.text; caption(body.textContent); setState("speak", "answering…"); scroll();
           if (prefs.speak && window.speechSynthesis) Avatar.setState("think"); else Avatar.speaking(true);   // her lips move with the voice when it's on
         }
-        else if (ev.type === "tool") { toolLine(bot, ev); usedTool = true; setState("think", "using " + ev.name + "…"); }
+        else if (ev.type === "tool") { toolLine(bot, ev); usedTool = true; setState("think", "using " + ev.name + "…"); Avatar.setState("work"); }
         else if (ev.type === "result") { if (/^Error|didn't|couldn't/i.test(ev.text)) failed = true; }
         else if (ev.type === "confirm") { askConfirm(ev); }
         else if (ev.type === "error") { failed = true; body.classList.add("err"); body.textContent += (body.textContent ? "\n" : "") + ev.text; setState("error", "problem"); }
@@ -220,7 +220,10 @@ function paintSwatches() {
   }
 }
 const showAvatar = (on) => { document.body.classList.toggle("noavatar", !on); if (!on) document.body.classList.remove("face"); };
-prefs.avatar = store.get("avatar", true); prefs.face = store.get("face", false);
+prefs.avatar = store.get("avatar", true); prefs.face = store.get("face", false); prefs.view = store.get("view", "auto");
+Avatar.setView(prefs.view);
+function paintViews() { for (const b of document.querySelectorAll("#views button")) b.classList.toggle("on", b.dataset.view === prefs.view); }
+document.getElementById("views").onclick = (e) => { const v = e.target.dataset && e.target.dataset.view; if (v) { store.set("view", prefs.view = v); Avatar.setView(v); paintViews(); } };
 showAvatar(prefs.avatar); document.body.classList.toggle("face", prefs.avatar && prefs.face);
 Avatar.mount($("avatar"));
 $("avatar").onclick = () => Avatar.react();
@@ -230,7 +233,7 @@ $("showAvatar").onchange = (e) => { store.set("avatar", prefs.avatar = e.target.
 // ------------------------------------------------------------------ settings sheet
 function openSheet(id) { $(id).classList.remove("hidden"); }
 function closeSheet(id) { $(id).classList.add("hidden"); }
-$("gear").onclick = () => { $("showAvatar").checked = prefs.avatar; paintSwatches(); $("speak").checked = prefs.speak; $("convo").checked = prefs.convo; $("rate").value = prefs.rate; fillVoices(); openSheet("settings"); };
+$("gear").onclick = () => { $("showAvatar").checked = prefs.avatar; paintSwatches(); paintViews(); $("speak").checked = prefs.speak; $("convo").checked = prefs.convo; $("rate").value = prefs.rate; fillVoices(); openSheet("settings"); };
 $("closeSettings").onclick = () => closeSheet("settings");
 $("speak").onchange = (e) => store.set("speak", prefs.speak = e.target.checked);
 $("convo").onchange = (e) => store.set("convo", prefs.convo = e.target.checked);
