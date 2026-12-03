@@ -6,6 +6,7 @@ Personal desktop AI assistant: chat, skills and your own scripts, with its own l
     python main.py --check    check the setup (settings, skills, the brain) and print what's wrong
     python main.py --serve    phone access only, no window (for running in the background)
     python main.py --selftest every part loads (used after an update; exit code 0 = fine)
+    python main.py --publish  publish this version to your GitHub repo (what publish.bat runs)
     python main.py --debug    log everything (full prompts, skill calls, timings) to logs/assistant.log and the terminal
 """
 import os, sys, argparse
@@ -47,9 +48,11 @@ def main(argv=None):
     a = argparse.ArgumentParser(description="Personal assistant")
     a.add_argument("--cli", action="store_true"); a.add_argument("--check", action="store_true"); a.add_argument("--debug", action="store_true")
     a.add_argument("--serve", action="store_true"); a.add_argument("--selftest", action="store_true")
+    a.add_argument("--publish", action="store_true")
     args = a.parse_args(argv)
     C.load(); debug = args.debug or C.get("debug"); logs.setup(debug)
     log = logs.get("main"); log.info("starting (%s)", "cli" if args.cli else "check" if args.check else "window")
+    if args.publish: sys.exit(publish_now())
     import router; router.load_all()
     if args.selftest: sys.exit(selftest())
     import updater
@@ -74,11 +77,23 @@ def main(argv=None):
         except KeyboardInterrupt: return
     import chat_window; chat_window.run()
 
+def publish_now():
+    """publish.bat: publish this copy to GitHub from a console window, with plain progress messages"""
+    import publisher
+    p = publisher.plan()
+    print(f"Publishing Scarlett {p['version']} to {p['remote']}")
+    print(f"Local copy of the repo: {p['repo']}\n")
+    try:
+        print("\n" + publisher.publish(say=lambda t: print("  " + t)))
+    except publisher.PublishError as e:
+        print(f"\nIt didn't finish:\n{e}"); return 1
+    return 0
+
 def selftest():
     """after an update: does every part of the new version load?"""
     import importlib, router
     bad = list(router.FAILED)
-    for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater", "avatar_model"):
+    for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater", "avatar_model", "publisher"):
         try: importlib.import_module(mod)
         except Exception as e: bad.append(f"{mod}: {e}")
     try:

@@ -108,12 +108,20 @@ She shows the release notes in **Allow this?**, then:
 Changed your mind? **"Go back to the last version"** or **Settings > Undo last update**. Say `/version` to see which
 version you have. Turn the daily check off with the toggle next to the buttons.
 
+## Publishing to GitHub (for Steve)
+
+Double-click **publish.bat** (or tell Scarlett **"publish yourself to GitHub"**). She uses Git and the GitHub sign-in on
+this PC (a GitHub window pops up the first time; or put `GITHUB_TOKEN=...` in `config/.env`). She keeps a copy of the
+repo in `C:\Users\<you>\AI-Assistant`, puts her files at the top of it (never your settings, keys, history or logs),
+commits "Scarlett <version>", tags it and pushes. GitHub then runs the tests and builds the release download.
+"Check GitHub" tells you when it's done. Needs Git for Windows (git-scm.com).
+
 ## Making a new version (for Steve)
 
 1. Make the changes, run the tests: `.venv\Scripts\python -m pytest`
 2. Put the new number in `VERSION` (e.g. `0.4.0`) and add a `## 0.4.0 (date)` section to `CHANGELOG.md`. Those lines
    are the notes Scarlett shows before updating.
-3. Commit and push, then tag it: `git tag v0.4.0` and `git push origin v0.4.0`
+3. Double-click **publish.bat** (or say "publish yourself to GitHub"). By hand instead: commit, `git tag v0.4.0`, `git push origin main v0.4.0`
 4. GitHub Actions tests it on Windows and Linux, builds `Scarlett-0.4.0.zip` and publishes the release. Every copy of
    Scarlett sees it at her next daily check.
 

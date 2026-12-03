@@ -70,6 +70,10 @@ DEFAULTS = {
         "view": "auto",                                    # auto (close-up to talk, full body otherwise) | close | full
         "look": {},                                        # her colours: {"hair": "#b3122e", "eyes": ..., "skin": ..., "outfit": ...}
     },
+    "github": {
+        "folder": "",                                      # your local copy of the repo; empty = C:\\Users\\<you>\\<repo name>
+        "remote": "",                                      # empty = https://github.com/<updates.repo>.git
+    },
     "history_turns": 16,                                   # recent messages the brain sees
     "debug": False,
 }

@@ -2,6 +2,14 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.6.0 (2026-12-03)
+
+- **Scarlett publishes herself to GitHub** from your PC, using your PC's own GitHub sign-in: double-click `publish.bat`,
+  or say "publish yourself to GitHub". She puts her files at the top of the repo (leaving out your settings, keys and
+  history), tags the version and pushes; GitHub then tests it and builds the release.
+- "Check GitHub": the latest change, the newest release, and whether the automatic tests passed.
+- Optional: GITHUB_TOKEN in config/.env to sign in with a token instead of the sign-in window.
+
 ## 0.5.0 (2026-12-03)
 
 - **Full-body Scarlett** with gestures: she waves hello (and when you tap her), puts a hand to her chin while thinking,
