@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11151f">
+<title>Create-a-{{NAME}}</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/creator.css">
+</head>
+<body class="creator">
+<main class="cframe">
+  <header>
+    <a class="icon back" href="/" aria-label="Back to the chat">‹</a>
+    <h1>Create-a-{{NAME}}</h1>
+    <span class="status" id="saved">loading…</span>
+  </header>
+
+  <section class="cstage">
+    <canvas id="preview"></canvas>
+    <canvas id="preview3d" class="hidden"></canvas>
+    <div class="camtabs" id="cam"><button data-view="full" class="on">Body</button><button data-view="close">Face</button></div>
+    <div class="stageButtons">
+      <button id="undo" title="Undo">↶ Undo</button>
+      <button id="random" title="Surprise me">🎲 Random</button>
+    </div>
+  </section>
+
+  <section class="controls">
+    <div class="tabs modes" id="modes"><button data-mode="cartoon" class="on">Cartoon</button><button data-mode="3d">Realistic 3D</button></div>
+    <div id="real" class="group hidden">
+      <h2>Realistic 3D {{NAME}}</h2>
+      <p id="realStatus" class="muted">No 3D model yet.</p>
+      <ol class="small steps">
+        <li>On a computer, open <b>MetaPerson Creator</b> (avatarsdk.com, first avatar free) or <b>Avaturn</b> (avaturn.me).</li>
+        <li>Upload one sharp, straight-on photo of her: neutral face, even light, <b>glasses off</b> (add glasses in the editor afterwards).</li>
+        <li>Pick her hair, outfit and glasses there, then <b>export as GLB</b> (full body).</li>
+        <li>Choose that <b>.glb</b> file here. It stays on your PC and is never uploaded to GitHub.</li>
+      </ol>
+      <label class="button go wide" for="glb">Choose her .glb file…</label>
+      <input type="file" id="glb" accept=".glb,model/gltf-binary" class="hidden">
+      <div class="chips2" id="tryStates"><span class="muted small">Try:</span>
+        <button data-st="wave">Wave</button><button data-st="think">Think</button><button data-st="work">Work</button>
+        <button data-st="speak">Talk</button><button data-st="happy">Happy</button><button data-st="error">Oops</button><button data-st="idle">Idle</button></div>
+      <div class="buttons"><button class="danger" id="removeGlb">Remove the 3D model</button></div>
+      <p class="muted small">She blinks, looks around, moves her lips and gestures using the model's own face shapes and skeleton.
+        Models from MetaPerson and Avaturn have both. The PC window keeps showing the cartoon. To see her in 3D on the PC, open this page there.</p>
+    </div>
+    <div id="cartoon">
+    <h2>Start from</h2>
+    <div class="presets" id="presets"></div>
+    <div class="tabs" id="groups"></div>
+    <div class="group" id="group"></div>
+    <div class="buttons">
+      <button class="go" id="saveAs">Save this look…</button>
+      <button id="reset">Back to {{NAME}}</button>
+    </div>
+    <p class="muted small">Every change is saved to your PC straight away, and {{NAME}} looks the same on your phone and your PC.
+      Saved looks appear in "Start from". Tap a slider's name to put it back to the middle.</p>
+    </div>
+    <div class="hint" id="hint"></div>
+  </section>
+</main>
+<script src="/avatar.js"></script>
+<script src="/vendor/three-avatar.js"></script>
+<script src="/avatar3d.js"></script>
+<script src="/creator.js"></script>
+</body>
+</html>

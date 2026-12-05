@@ -1,0 +1,12 @@
+# The assistant itself needs nothing beyond Python 3.11+ (with Tcl/Tk, ticked by default in the python.org installer).
+# These add-ons turn on extras; without them it still runs.
+pystray>=0.19      # tray icon
+pillow>=10         # tray icon picture
+keyboard>=0.13     # Ctrl+Alt+Space show/hide from any app
+guessit>=3.8       # reads movie and TV file names, e.g. The.Expanse.S02E05.1080p.mkv
+imageio-ffmpeg>=0.5  # FFmpeg for converting video and music (includes Intel Quick Sync)
+pillow-heif>=0.16   # reads iPhone HEIC photos
+mini-racer>=0.12   # runs phone/avatar.js so the PC window draws Scarlett exactly like the phone
+qrcode>=7.4        # the QR code you scan to pair your phone
+# for the tests
+pytest>=8

@@ -1,0 +1,42 @@
+/* the character creator: preview on top (on the left on a wide screen), the choices below it */
+body.creator { overflow: auto; }
+.cframe { min-height: 100%; display: grid; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 10px max(14px, env(safe-area-inset-bottom));
+  background: var(--panel); border: 2px solid var(--border); grid-template-rows: auto auto 1fr; grid-template-columns: minmax(0, 1fr); }
+.cframe > * { min-width: 0; }
+.cframe header { grid-column: 1 / -1; }
+.back { text-decoration: none; font-size: 26px; line-height: 1; padding: 2px 10px; }
+.cstage { position: relative; background: var(--panel2); border: 1px solid var(--border); height: 46vh; min-height: 280px; }
+.cstage canvas { width: 100%; height: 100%; display: block; }
+.camtabs { position: absolute; top: 8px; left: 8px; display: flex; gap: 6px; }
+.stageButtons { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; }
+.camtabs button, .stageButtons button { padding: 6px 10px; font-size: 13px; }
+.camtabs button.on { border-color: var(--border); background: var(--panel); }
+.presets { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 10px; scroll-snap-type: x proximity; }
+.preset { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px;
+  background: var(--panel2); border: 1px solid #2b3a5c; scroll-snap-align: start; position: relative; font-size: 11px; color: var(--text); }
+.preset canvas { width: 82px; height: 96px; }
+.preset .del { position: absolute; top: 0; right: 0; padding: 0 6px; font-size: 13px; background: var(--danger); border: 0; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; }
+.tabs button { flex: none; padding: 7px 12px; font-size: 14px; }
+.tabs button.on { border-color: var(--border); background: var(--panel2); color: var(--title); }
+.group { background: var(--panel2); border: 1px solid #2b3a5c; padding: 10px; }
+.opt { margin-bottom: 12px; }
+.opt > .name { display: block; color: var(--muted); font-size: 13px; margin-bottom: 5px; cursor: pointer; }
+.chips2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips2 button { padding: 6px 10px; font-size: 13px; }
+.chips2 button.on { border-color: var(--border); background: var(--panel); color: var(--title); }
+.swatch-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.swatch-row button { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid #05070d; }
+.swatch-row button.on { border-color: var(--border); box-shadow: 0 0 0 2px var(--border); }
+.swatch-row input[type=color] { width: 38px; height: 32px; padding: 0; border: 1px solid #2b3a5c; background: none; }
+.opt input[type=range] { width: 100%; accent-color: var(--border); }
+@media (min-width: 820px) {
+  .cframe { grid-template-columns: minmax(300px, 40%) minmax(0, 1fr); grid-template-rows: auto 1fr; height: 100%; }
+  .cstage { height: auto; }
+  .controls { overflow-y: auto; }
+}
+.cstage canvas.hidden { display: none; }
+.modes button { font-size: 15px; }
+.steps { padding-left: 20px; margin: 6px 0 10px; } .steps li { margin-bottom: 4px; }
+label.button { cursor: pointer; }
+#tryStates { align-items: center; margin: 8px 0; }
