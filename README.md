@@ -8,7 +8,7 @@ It also comes with a **phone app** for your Samsung: talk to her and have her do
 
 **Get her:** download the newest `Scarlett-x.y.z.zip` from the [Releases page](https://github.com/StevenCLewis111/AI-Assistant/releases/latest). After that she updates herself.
 
-This is **version 0.5 = Stages 1–3 + the phone app + tidying files and your movie/TV library + her full-body animated avatar** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
+This is **version 0.7 = Stages 1–3 + the phone app + tidying files, your movie/TV library, her full-body avatar, publishing to GitHub and converting files** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
 Voice, memory and the avatar come next. To rename her, change `assistant_name` in `config/settings.json`.
 
 ## What it does today
@@ -34,6 +34,20 @@ Voice, memory and the avatar come next. To rename her, change `assistant_name` i
 - Type `/help` for commands: `/clear`, `/skills`, `/model qwen3:8b`, `/engine anthropic`, `/debug on`, `/log`, `/quit`.
 
 Try: "How's my PC doing?", "What's new in my downloads?", "Open Spotify", "Run my hello script".
+
+## Converting files
+
+Ask in plain words, on the PC or the phone:
+
+- "Convert Holiday.mkv to mp4" · "Get the audio out of this video" · "Make this video 25 MB so I can send it"
+- "Make a 5-second gif from 1:20 in this video" · "Convert my FLAC folder to mp3" · "Turn these HEIC photos into jpg"
+- "Make this picture 1920 wide" · "What's in this file?" · "How are my conversions going?" · "Stop the conversion"
+
+The new file goes next to the original (folders go into a `Converted (type)` folder); the original is never changed or
+overwritten. Changing only the container (mkv → mp4) copies the streams: seconds, no quality lost. Video encoding uses
+your **Intel Arc graphics card** (Quick Sync: H.264, HEVC and AV1) when it can, and the processor otherwise. Video and
+music run in the background, one at a time, and she tells you when each is done (on the phone too).
+Turn the graphics card off with `convert.use_gpu: false` in config/settings.json.
 
 ## Animated Scarlett
 

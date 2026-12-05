@@ -11,7 +11,7 @@ chat_window.py: the assistant's window (navy panels, green frames, yellow titles
 The brain works in a background thread; everything it says comes back through a queue the window reads every 30 ms.
 """
 import os, queue, threading, tkinter as tk
-import config as C, logs, assistant, commands, brain, local_ai, router, phone_server, updater
+import config as C, logs, assistant, commands, brain, local_ai, router, phone_server, updater, jobs
 import theme as T, extras, avatar as A
 
 log = logs.get(__name__)
@@ -44,6 +44,7 @@ class ChatWindow:
         self.show_page("Chat")
 
         phone_server.listeners.append(lambda q, a: self.q.put(("mirror", (q, a))))
+        jobs.listeners.append(lambda j: self.q.put(("job", j)))
         root.after(30, self._pump)
         threading.Thread(target=self._warm_up, name="start brain", daemon=True).start()
         if updater.due(): root.after(8000, lambda: self._check_updates(quiet=True))
@@ -156,6 +157,10 @@ class ChatWindow:
                 elif kind == "error": self.say("error", "\n" + value); self.set_state("error", "problem — see the message"); self._failed = True
                 elif kind == "status": self.set_state(*value)
                 elif kind == "confirm": self._ask(*value)
+                elif kind == "job":
+                    j = value
+                    if j.status == "done": self.say("system", f"✓ Finished {j.title}: {j.message}"); self.avatar.set_state("happy") if not self.busy else None
+                    elif j.status == "failed": self.say("system", f"✗ {j.title} didn't work: {j.message}")
                 elif kind == "mirror" and not self.busy:
                     self.say("user", value[0] + "   (from your phone)"); self.say("bot", value[1] + "\n")
                 elif kind == "finished":

@@ -74,6 +74,10 @@ DEFAULTS = {
         "folder": "",                                      # your local copy of the repo; empty = C:\\Users\\<you>\\<repo name>
         "remote": "",                                      # empty = https://github.com/<updates.repo>.git
     },
+    "convert": {
+        "use_gpu": True,                                   # encode video on the Intel Arc graphics card (Quick Sync) when it can
+        "ffmpeg": "",                                      # your own ffmpeg.exe; empty = the bundled one (imageio-ffmpeg)
+    },
     "history_turns": 16,                                   # recent messages the brain sees
     "debug": False,
 }

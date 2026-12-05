@@ -116,7 +116,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, {"name": C.get("assistant_name"), "user": C.get("user_name"), "brain": brain.describe(),
                                  "skills": sorted(router.TOOLS), "busy": assistant._turn.locked(),
                                  "version": __import__("updater").current_version(), "update": C.get("updates.available") or "",
-                                 "avatar": {"look": C.get("avatar.look") or {}}})
+                                 "avatar": {"look": C.get("avatar.look") or {}},
+                                 "jobs": [{"id": j.id, "title": j.title, "status": j.status, "percent": round(j.percent),
+                                           "message": j.message} for j in __import__("jobs").recent(8)]})
             return
         if path == "/api/history":
             if self._authed(): self._send(200, history.recent(30))

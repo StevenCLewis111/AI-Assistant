@@ -94,3 +94,9 @@ def test_avatar_colours_are_saved_on_the_pc(phone):
     assert json.load(call(phone + "/api/status", key=key))["avatar"]["look"]["hair"] == "#d9a441"
     with pytest.raises(urllib.error.HTTPError) as e: call(phone + "/api/avatar", {"look": {"hair": "#000000"}}, "wrong")
     assert e.value.code == 401
+
+def test_status_lists_background_jobs(phone):
+    import jobs
+    j = jobs.submit("demo → mp3", lambda job: setattr(job, "message", "demo.mp3, 1 MB") or "x"); jobs.wait(j, 5)
+    s = json.load(call(phone + "/api/status", key=C.get("phone.token")))
+    assert any(x["id"] == j.id and x["status"] == "done" and x["message"] == "demo.mp3, 1 MB" for x in s["jobs"])

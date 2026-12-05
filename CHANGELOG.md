@@ -2,6 +2,17 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.7.0 (2026-12-04)
+
+- **Converts files**: video (mp4, mkv, webm, mov, avi, gif clips), music (mp3, m4a, flac, wav, ogg, opus, or the sound
+  out of any video) and pictures (jpg, png, webp, bmp, tiff, ico, pdf; iPhone HEIC photos in). Just ask: "convert this
+  to mp4", "get the audio out of this video", "make it 25 MB for Discord", "turn my FLAC folder into mp3".
+- mkv to mp4 and similar copy the streams without re-encoding: seconds, no quality lost.
+- Video encodes on the **Intel Arc graphics card** (Quick Sync, including AV1) when it can, and falls back to the processor.
+- Long conversions run in the background; she tells you when each is done, on the PC and on the phone
+  ("Conversions" button). "Stop the conversion" cancels one. The original file is never changed.
+- New add-ons (installed by setup.bat / the updater): imageio-ffmpeg (FFmpeg) and pillow-heif.
+
 ## 0.6.0 (2026-12-03)
 
 - **Scarlett publishes herself to GitHub** from your PC, using your PC's own GitHub sign-in: double-click `publish.bat`,

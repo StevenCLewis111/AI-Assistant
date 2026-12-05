@@ -241,6 +241,29 @@ $("voice").onchange = (e) => { store.set("voice", prefs.voice = e.target.value);
 $("rate").onchange = (e) => store.set("rate", prefs.rate = Number(e.target.value));
 $("settings").onclick = (e) => { if (e.target.id === "settings") closeSheet("settings"); };
 
+// ------------------------------------------------------------------ background jobs (conversions): say when they finish
+let lastJob = null;
+async function checkJobs() {
+  if (!token || busy || document.hidden || !$("pair").classList.contains("hidden")) return;
+  try {
+    const s = await (await api("/api/status")).json(), js = s.jobs || [];
+    const top = js.reduce((m, j) => Math.max(m, j.id), 0);
+    if (lastJob === null) { lastJob = Math.max(top, store.get("lastJob", 0)); return; }
+    for (const j of js.slice().reverse()) {
+      if (j.id > lastJob && ["done", "failed"].includes(j.status)) {
+        sys(j.status === "done" ? `✓ Finished ${j.title}: ${j.message}` : `✗ ${j.title} didn't work: ${j.message}`);
+        if (j.status === "done") Avatar.setState("happy");
+        if (navigator.vibrate) navigator.vibrate(60);
+      }
+    }
+    const running = js.find((j) => j.status === "running");
+    if (running && !busy) $("status").textContent = `converting ${running.title} · ${running.percent}%`;
+    const settled = js.filter((j) => ["done", "failed", "cancelled"].includes(j.status)).reduce((m, j) => Math.max(m, j.id), lastJob);
+    if (settled > lastJob) { lastJob = settled; store.set("lastJob", lastJob); }
+  } catch {}
+}
+setInterval(checkJobs, 6000);
+
 // ------------------------------------------------------------------ go
 document.addEventListener("visibilitychange", () => { if (!document.hidden) start(); });
 window.addEventListener("hashchange", () => { if (/pair=/.test(location.hash)) { takePairingFromLink(); start(); } });
