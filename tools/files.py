@@ -1,5 +1,5 @@
 """files.py: look in your folders, find files, read text files, show the newest ones."""
-import os, fnmatch, time
+import os, re, fnmatch, time
 from router import tool
 from tools.safe_paths import resolve, NotAllowed
 
@@ -52,3 +52,36 @@ def newest_files(folder, count="5"):
     files.sort(key=lambda e: e.stat().st_mtime, reverse=True)
     n = max(1, min(30, int(count) if str(count).isdigit() else 5))
     return "\n".join(e.path for e in files[:n]) or f"No files in {d}."
+
+
+# ---------------------------------------------------------------- writing
+NOTES = os.path.join(os.path.expanduser("~"), "Documents", "Scarlett Notes")
+
+def _free(path):
+    root, ext = os.path.splitext(path); n, p = 2, path
+    while os.path.exists(p): p = f"{root} ({n}){ext}"; n += 1
+    return p
+
+@tool("save_note", "Save a note, list or piece of writing as a text file in Documents\\Scarlett Notes (shopping lists, ideas, "
+      "something she wrote for the user…). Opens it if asked.", {"text": "what to save", "title": "a short title for the file name",
+      "open_it": "yes to open it afterwards (optional)"})
+def save_note(text, title="", open_it=""):
+    os.makedirs(NOTES, exist_ok=True)
+    name = " ".join(re.sub(r'[<>:"/\\|?*]+', " ", title or time.strftime("Note %Y-%m-%d %H%M")).split())[:80] or "Note"
+    path = _free(os.path.join(NOTES, name + ".txt"))
+    with open(path, "w", encoding="utf-8") as f: f.write(str(text).rstrip() + "\n")
+    if str(open_it).lower().startswith(("y", "t")): os.startfile(path) if hasattr(os, "startfile") else None
+    return f"Saved: {path}"
+
+@tool("write_text_file", "Create a text file (.txt, .md, .csv, .bat, .py, .html …) with the given content, or add to the end of one. "
+      "It never overwrites a file: a new name like 'list (2).txt' is used instead, unless append is yes.",
+      {"path": "where to save it, with the file name", "text": "the content", "append": "yes to add to the end of an existing file"})
+def write_text_file(path, text, append=""):
+    try: p = resolve(path)
+    except NotAllowed as e: return str(e)
+    add = str(append).lower().startswith(("y", "t"))
+    if os.path.isdir(p): return f"{p} is a folder: give a file name too."
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    if not add: p = _free(p)
+    with open(p, "a" if add else "w", encoding="utf-8") as f: f.write(str(text) if not add else ("\n" + str(text)))
+    return ("Added to " if add else "Saved ") + p

@@ -24,6 +24,15 @@ def media_control(action, steps=5):
     _press(KEYS[action], max(1, min(50, int(steps))) if action.startswith("volume_") else 1)
     return {"play_pause": "Play/pause pressed.", "mute": "Mute toggled."}.get(action, f"Done: {action.replace('_', ' ')}.")
 
+@tool("set_volume", "Set the PC's volume to a level from 0 to 100 (e.g. 30).", {"type": "object", "properties": {
+      "percent": {"type": "integer", "description": "0 to 100"}}, "required": ["percent"]})
+def set_volume(percent):
+    if not WIN: return "Volume control only works on Windows."
+    try: v = max(0, min(100, int(float(str(percent).strip().rstrip("%")))))
+    except ValueError: return f"{percent!r} isn't a volume level."
+    _press(KEYS["volume_down"], 50); _press(KEYS["volume_up"], round(v / 2))        # each key press is 2%
+    return f"Volume set to {v}%."
+
 @tool("sleep_pc", "Put the PC to sleep.", dangerous=True)
 def sleep_pc():
     if not WIN: return "Only on Windows."

@@ -1,0 +1,330 @@
+"""
+tidy.py: the whole media job in one go, used by the Tidy media page (and the tidy_media skill). It doesn't need her brain.
+
+    1. scan a folder for videos and music
+    2. find out what each one is: the file name (Show.S01E05.DVDrip.mkv, Pokemon S01M01.avi, Movie (2016).mp4,
+       01 - Artist - Song [320kbps].flac), the music file's own tags, and lookups online (TVmaze, Wikidata, MusicBrainz;
+       TMDB too if you've added a key)
+    3. plan short, clean names and folders:
+         TV Shows\\<Genre>\\<Show>\\Season 01\\<Show> - S01E05 - <Episode title>.mp4
+         TV Shows\\<Genre>\\<Show>\\Season 01\\<Show> - S01M01.mp4          (a show's movie, after that season's episodes)
+         Movies\\<Genre>\\<Title (Year)>\\<Title (Year)>.mp4
+         Music\\<Genre>\\<Artist>\\<Artist> - <Song>.mp3
+    4. after you press Do it: move and rename, convert to mp4 / mp3, check each new file plays the whole length,
+       and only then send the original to the Recycle Bin (nothing is deleted for good)
+    5. a report: missing episodes and seasons, a show's movies, other movies in the same series, what wasn't recognised
+
+    p = plan(folder, opts, progress)      opts: see OPTIONS
+    run(p, job)                           does it (inside a background job)
+"""
+import os, re, json, time, shutil
+import config as C, logs
+from router import tool, Skip
+from tools.safe_paths import resolve, NotAllowed
+from tools import media as M, organize as O, lookup as L
+
+log = logs.get(__name__)
+MUSIC = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".wma", ".aac", ".aiff", ".aif", ".ape", ".alac", ".wv", ".mka"}
+OPTIONS = {"videos": True, "music": True, "genres": True, "video_to_mp4": True, "music_to_mp3": True, "recycle": True,
+           "keep_quality": False, "library": ""}
+SERIES_MOVIE = re.compile(r"^(.*?)[ ._-]+S(\d{1,2})[ ._-]?M(\d{1,3})(?![0-9])", re.I)
+JUNKWORDS = re.compile(r"[\[(](?:official\s*(?:music\s*)?video|official\s*audio|lyrics?(?:\s*video)?|audio|hd|hq|4k|\d{3}\s*kbps|"
+                       r"explicit|clean|visualizer|remaster(?:ed)?(?:\s*\d{4})?|\d{4}\s*remaster(?:ed)?)[\])]", re.I)
+
+def opts_of(o): return dict(OPTIONS, **(o or {}))
+
+# ---------------------------------------------------------------- what is this video?
+def video(path):
+    """dict(kind=episode|seriesmovie|movie, name, year, season, episodes, ep_title, genre, show, related, quality) or None"""
+    base = os.path.splitext(os.path.basename(path))[0]
+    m = SERIES_MOVIE.match(base.replace("_", " "))
+    if m:
+        p = {"kind": "seriesmovie", "title": re.sub(r"[._]", " ", m.group(1)).strip(" -"), "year": None, "season": int(m.group(2)),
+             "episodes": [int(m.group(3))], "quality": (M.QUALITY.search(base).group(1).lower() if M.QUALITY.search(base) else "")}
+    else:
+        p = M.parse(path)
+        if not p: return None
+    if p["kind"] in ("episode", "seriesmovie"):
+        s = M.show_info(p["title"], p["year"])
+        if s:
+            ep = ""
+            if p["kind"] == "episode" and len(p["episodes"]) == 1:
+                ep = next((e[2] for e in s["episodes"] if e[0] == p["season"] and e[1] == p["episodes"][0]), "") or ""
+            return dict(p, name=s["name"], genre=M.nice_genre(s["genres"]), show=s, ep_title=ep, related=[])
+        w = L.series(p["title"])
+        name = (w or {}).get("name") or (p["title"].title() if p["title"].islower() else p["title"])
+        return dict(p, name=name, genre=M.nice_genre((w or {}).get("genres")), show=None, ep_title="", related=[], unknown=not w)
+    t = M.movie_info(p["title"], p["year"])                              # TMDB, if there's a key
+    w = L.film(p["title"], p["year"])                                    # Wikidata: genres and the rest of its series
+    if not t and not w: return None                                      # not a movie anyone knows: a home video
+    genres = (t or {}).get("genres") or (w or {}).get("genres")
+    return dict(p, name=t["title"] if t else w["name"], year=(t or {}).get("year") or (w or {}).get("year") or p["year"],
+                genre=M.nice_genre(genres), show=None, ep_title="", related=(w or {}).get("related") or [], series=(w or {}).get("series"))
+
+# ---------------------------------------------------------------- what is this song?
+def _tags(path):
+    """the song's own tags (artist, title, album, genre): mutagen first, FFmpeg for anything it can't read (wav, wma…)"""
+    try:
+        import mutagen
+        f = mutagen.File(path, easy=True)
+        if f and f.tags:
+            g = lambda k: (f.tags.get(k) or [""])[0].strip()
+            t = {"artist": g("albumartist") or g("artist"), "title": g("title"), "album": g("album"), "genre": g("genre")}
+            if t["title"]: return t
+    except Exception: pass
+    try:
+        import subprocess
+        from tools import convert as V
+        r = subprocess.run([V.ffmpeg(), "-hide_banner", "-i", path], capture_output=True, text=True, errors="replace", creationflags=V.NO_WINDOW)
+        meta = {}
+        for line in r.stderr.splitlines():
+            m = re.match(r"\s{4}(\w+)\s*:\s*(.+)$", line)
+            if m: meta.setdefault(m.group(1).lower(), m.group(2).strip())
+        return {"artist": meta.get("album_artist") or meta.get("artist", ""), "title": meta.get("title", ""), "album": meta.get("album", ""), "genre": meta.get("genre", "")}
+    except Exception: return {}
+
+def _from_name(path):
+    """'01 - Artist - Song (Official Video) [320kbps]' -> (artist, song); the folder names help when the file name is just a song"""
+    base = os.path.splitext(os.path.basename(path))[0].replace("_", " ")
+    base = JUNKWORDS.sub("", base); base = re.sub(r"\s+", " ", base).strip(" -.")
+    base = re.sub(r"^\d{1,3}\s*[-.)]\s*|^\d{1,3}\s+(?=\D)", "", base).strip()            # track numbers
+    parts = [x.strip() for x in re.split(r"\s+[-–—]\s+", base) if x.strip()]
+    if len(parts) >= 2: return parts[0], " - ".join(parts[1:])
+    parent = os.path.basename(os.path.dirname(path)); grand = os.path.basename(os.path.dirname(os.path.dirname(path)))
+    artist = grand if parent and grand and grand.lower() not in ("music", "downloads", "desktop", "documents") else ""
+    return artist, base
+
+def song(path):
+    """dict(artist, title, album, genre, sure) for a music file"""
+    t = _tags(path); a2, t2 = _from_name(path)
+    artist, title = t.get("artist") or a2, t.get("title") or t2
+    found = L.song(artist, title) if title else None
+    if found:
+        return {"artist": found["artist"], "title": found["title"], "album": found.get("album") or t.get("album"),
+                "genre": found.get("genre") or L.music_genre([t.get("genre", "")]) or "Unsorted", "sure": True}
+    return {"artist": artist or "Unknown Artist", "title": title, "album": t.get("album"),
+            "genre": L.music_genre([t.get("genre", "")]) or "Unsorted", "sure": False}
+
+# ---------------------------------------------------------------- the plan
+def _unique(dest, taken):
+    root, ext = os.path.splitext(dest); n, d = 2, dest
+    while os.path.normcase(d) in taken or (os.path.exists(d)):
+        d = f"{root} ({n}){ext}"; n += 1
+    taken.add(os.path.normcase(d)); return d
+
+def plan(folder, opts=None, progress=lambda text, pct: None):
+    o = opts_of(opts)
+    folder = resolve(folder)
+    lib = resolve(o["library"]) if o["library"] else folder
+    items, notes, unknown, taken = [], [], [], set()
+    files = list(O.all_files(folder, skip_dirs=(O.TO_DELETE,)))
+    vids = [f for f in files if os.path.splitext(f)[1].lower() in M.VIDEO] if o["videos"] else []
+    songs = [f for f in files if os.path.splitext(f)[1].lower() in MUSIC] if o["music"] else []
+    total = max(1, len(vids) + len(songs)); done = 0
+    shows, movies = {}, []
+    for path in vids:
+        done += 1; progress(f"looking up {os.path.basename(path)}", 100 * done / total)
+        if "sample" in os.path.basename(path).lower() and os.path.getsize(path) < 300 * 2**20:
+            items.append({"src": path, "kind": "junk", "label": "sample clip"}); continue
+        try: info = video(path)
+        except Exception as e: log.warning("lookup %s: %s", path, e); info = None
+        if not info: unknown.append(path); continue
+        ext = os.path.splitext(path)[1].lower(); conv = "mp4" if o["video_to_mp4"] and ext != ".mp4" else None
+        q = f" [{info['quality']}]" if o["keep_quality"] and info.get("quality") else ""
+        genre = [M.clean(info["genre"] or "Unsorted")] if o["genres"] else []
+        if info["kind"] in ("episode", "seriesmovie"):
+            show = M.clean(info["name"]); season = info["season"]
+            code = f"S{season:02d}M{info['episodes'][0]:02d}" if info["kind"] == "seriesmovie" else M.ep_code(season, info["episodes"])
+            base = f"{show} - {code}" + (f" - {M.clean(info['ep_title'])}" if info.get("ep_title") else "") + q
+            d = os.path.join(lib, "TV Shows", *genre, show, f"Season {season:02d}")
+            sh = shows.setdefault(show.lower(), {"name": show, "info": info.get("show"), "have": set(), "movies": [], "genre": info["genre"]})
+            if info["kind"] == "seriesmovie": sh["movies"].append((season, info["episodes"][0]))
+            else: sh["have"].update((season, e) for e in info["episodes"])
+            label = f"{show} {code}"
+        else:
+            title = f"{info['name']} ({info['year']})" if info.get("year") else info["name"]
+            base = M.clean(title) + q; d = os.path.join(lib, "Movies", *genre, M.clean(title)); label = title
+            movies.append(info)
+        dest = os.path.join(d, base + ext)
+        final = os.path.join(d, base + "." + conv) if conv else dest
+        if os.path.normcase(dest) != os.path.normcase(path): dest = _unique(dest, taken)
+        items.append({"src": path, "kind": info["kind"], "dest": dest, "final": final, "convert": conv, "label": label})
+        stem = os.path.splitext(os.path.basename(path))[0].lower()                    # subtitles that belong to it
+        for e in os.scandir(os.path.dirname(path)):
+            if e.is_file() and os.path.splitext(e.name)[1].lower() in M.SUBS and e.name.lower().startswith(stem):
+                items.append({"src": e.path, "kind": "subtitle", "dest": _unique(os.path.join(d, base + e.name[len(stem):]), taken), "label": "subtitles"})
+    artists = {}
+    for path in songs:
+        done += 1; progress(f"looking up {os.path.basename(path)}", 100 * done / total)
+        try: s = song(path)
+        except Exception as e: log.warning("lookup %s: %s", path, e); s = None
+        if not s or not s["title"]: unknown.append(path); continue
+        ext = os.path.splitext(path)[1].lower(); conv = "mp3" if o["music_to_mp3"] and ext != ".mp3" else None
+        artist = M.clean(s["artist"]) or "Unknown Artist"; title = M.clean(s["title"])
+        d = os.path.join(lib, "Music", *([M.clean(s["genre"])] if o["genres"] else []), artist)
+        dest = os.path.join(d, f"{artist} - {title}{ext}")
+        if os.path.normcase(dest) != os.path.normcase(path): dest = _unique(dest, taken)
+        items.append({"src": path, "kind": "song", "dest": dest, "convert": conv, "label": f"{artist} - {title}", "tags": s})
+        artists.setdefault(s["genre"], set()).add(artist)
+        if not s["sure"]: notes.append(f"guessed: {os.path.basename(path)} -> {artist} - {title}")
+    return {"id": time.strftime("%Y%m%d-%H%M%S"), "root": folder, "library": lib, "opts": o, "items": items, "unknown": unknown,
+            "notes": notes, "report": report(shows, movies, artists, unknown, folder)}
+
+# ---------------------------------------------------------------- the report
+def report(shows, movies, artists, unknown, folder):
+    today = time.strftime("%Y-%m-%d"); lines = []
+    for sh in sorted(shows.values(), key=lambda s: s["name"].lower()):
+        info = sh["info"]; head = f"{sh['name']} ({sh['genre'] or 'Unsorted'})"
+        if not info: lines.append(f"{head}: not on TVmaze, so I can't check for missing episodes."); continue
+        aired = {(e[0], e[1]) for e in info["episodes"] if e[3] and e[3] <= today and (e[0] or 0) > 0}
+        missing = sorted(aired - sh["have"]); seasons = sorted({s for s, _ in aired}); have_s = {s for s, _ in sh["have"]}
+        whole = [s for s in seasons if s not in have_s]
+        part = {}
+        for s, e in missing:
+            if s not in whole: part.setdefault(s, []).append(e)
+        status = "ended" if info.get("status") == "Ended" else "still running"
+        msg = f"{head}, {status}: you have {len(sh['have'])} of {len(aired)} episodes."
+        if whole: msg += " Missing whole season" + ("s " if len(whole) > 1 else " ") + ", ".join(str(s) for s in whole) + "."
+        for s, eps in sorted(part.items()): msg += f" Season {s} is missing {M.ranges(eps)}."
+        if not missing: msg += " Complete!"
+        if sh["movies"]: msg += " Its movies you have: " + ", ".join(f"S{s:02d}M{n:02d}" for s, n in sorted(sh["movies"])) + "."
+        if info.get("next") and info["next"][3]: msg += f" Next episode: S{info['next'][0]:02d}E{info['next'][1]:02d} on {info['next'][3]}."
+        lines.append(msg)
+    have = {(m["name"].lower(), m.get("year")) for m in movies}; done_series = set()
+    for m in sorted(movies, key=lambda m: (m["name"].lower(), m.get("year") or 0)):
+        ser = m.get("series")
+        if not ser or ser in done_series or not m.get("related"): continue
+        done_series.add(ser)
+        others = [(n, y) for n, y in m["related"] if (n.lower(), y) not in have and n.lower() not in {h[0] for h in have}]
+        if others: lines.append(f"{ser}: you have {m['name']}; also in the series: " + ", ".join(f"{n} ({y})" if y else n for n, y in others) + ".")
+    if artists: lines.append("Music: " + ", ".join(f"{g or 'Unsorted'} ({len(a)} artist{'s' * (len(a) != 1)})" for g, a in sorted(artists.items(), key=lambda x: str(x[0]))) + ".")
+    if unknown: lines.append(f"I didn't recognise {len(unknown)} file{'s' * (len(unknown) != 1)} (left where they are): "
+                             + ", ".join(os.path.basename(u) for u in unknown[:12]) + (" …" if len(unknown) > 12 else ""))
+    return lines
+
+def summary(p):
+    """the plan in words, for showing before anything happens"""
+    it = p["items"]; o = p["opts"]
+    n = lambda k: sum(1 for i in it if i["kind"] == k)
+    conv = sum(1 for i in it if i.get("convert"))
+    many = lambda k, one, more: f"{n(k)} {one if n(k) == 1 else more}"
+    out = ["I found " + ", ".join([many("episode", "episode", "episodes"), many("seriesmovie", "show movie", "show movies"),
+                                   many("movie", "movie", "movies")]) + " and " + many("song", "song", "songs") + "."]
+    if conv: out.append(f"I'll convert {conv} file{'s' * (conv != 1)} to mp4 / mp3" + (", check each one, then send the originals to the Recycle Bin." if o["recycle"] else " (the originals stay)."))
+    if n("junk"): out.append(f"{n('junk')} sample clip{'s' * (n('junk') != 1)} go to the Recycle Bin." if o["recycle"] else "")
+    if p["unknown"]: out.append(f"{len(p['unknown'])} file{'s' * (len(p['unknown']) != 1)} I didn't recognise stay where they are.")
+    out.append(f"Everything goes into {p['library']}.")
+    return " ".join(x for x in out if x)
+
+def lines(p, limit=None):
+    """'old name -> new place' for each file"""
+    out = []
+    for i in p["items"][:limit]:
+        if i["kind"] == "junk": out.append(f"{os.path.basename(i['src'])}  ->  Recycle Bin (sample)"); continue
+        new = i.get("final") or (os.path.splitext(i["dest"])[0] + "." + i["convert"] if i.get("convert") else i["dest"])
+        out.append(f"{os.path.basename(i['src'])}  ->  {O._rel(p['library'], new)}")
+    return out
+
+# ---------------------------------------------------------------- doing it
+def recycle(path, lib):
+    """to the Recycle Bin (Send2Trash); without it, into a 'To delete' folder you can empty yourself"""
+    try:
+        from send2trash import send2trash
+        send2trash(os.path.abspath(path)); return "Recycle Bin"
+    except ImportError: pass
+    except Exception as e: log.warning("recycle %s: %s", path, e)
+    dest = O.unique(os.path.join(lib, O.TO_DELETE, os.path.basename(path)))
+    os.makedirs(os.path.dirname(dest), exist_ok=True); shutil.move(path, dest); return O.TO_DELETE
+
+def _write_tags(path, s):
+    try:
+        import mutagen
+        f = mutagen.File(path, easy=True)
+        if f is None: return
+        if f.tags is None: f.add_tags()
+        for k, v in (("artist", s.get("artist")), ("title", s.get("title")), ("album", s.get("album")), ("genre", s.get("genre"))):
+            if v and v != "Unsorted": f.tags[k] = [v]
+        f.save()
+    except Exception as e: log.info("tags for %s: %s", path, e)
+
+def run(p, job):
+    from tools import convert as V
+    o, lib = p["opts"], p["library"]
+    moved, problems, converted, recycled = [], [], 0, 0
+    work = [i for i in p["items"]]; n = max(1, len(work))
+    for k, i in enumerate(work):
+        job.check(); job.percent = 100 * k / n; job.message = i.get("label") or os.path.basename(i["src"])
+        src = i["src"]
+        try:
+            if not os.path.exists(src): problems.append(f"{os.path.basename(src)} (gone)"); continue
+            if i["kind"] == "junk":
+                if o["recycle"]: recycle(src, lib); recycled += 1
+                continue
+            resolve(src); resolve(i["dest"])
+            dest = i["dest"]
+            if os.path.normcase(src) != os.path.normcase(dest):
+                os.makedirs(os.path.dirname(dest), exist_ok=True); dest = O.unique(dest); shutil.move(src, dest); moved.append([src, dest])
+            if i.get("convert"):
+                before = V.probe(dest)["duration"] or 0
+                out, how = V.convert_one(job, dest, i["convert"], "normal", folder=os.path.dirname(dest), share=(k, n))
+                after = V.probe(out)["duration"] or 0
+                if os.path.getsize(out) > 0 and (before == 0 or after >= before * 0.97):
+                    if i["kind"] == "song": _write_tags(out, i.get("tags") or {})
+                    converted += 1
+                    if o["recycle"]: recycle(dest, lib); recycled += 1
+                else:
+                    problems.append(f"{os.path.basename(dest)} (the new file came out shorter, so I kept the original)")
+            elif i["kind"] == "song": _write_tags(dest, i.get("tags") or {})
+        except NotAllowed: problems.append(f"{os.path.basename(src)} (outside the folders I may use)")
+        except PermissionError: problems.append(f"{os.path.basename(src)} (in use: close the app playing it and try again)")
+        except Exception as e:
+            log.exception("tidy %s", src); problems.append(f"{os.path.basename(src)} ({e})")
+    removed = []
+    for d in sorted({os.path.dirname(s) for s, _ in moved}, key=len, reverse=True):          # folders left empty
+        while d and os.path.normcase(d) != os.path.normcase(p["root"]) and d.startswith(p["root"]):
+            try:
+                rest = os.listdir(d)
+                if rest and o["recycle"] and all(os.path.splitext(x)[1].lower() in M.JUNK for x in rest):
+                    for x in rest: recycle(os.path.join(d, x), lib)
+                    rest = []
+                if rest: break
+                os.rmdir(d); removed.append(d); d = os.path.dirname(d)
+            except OSError: break
+    if moved:
+        os.makedirs(os.path.dirname(O._log_path()), exist_ok=True)
+        with open(O._log_path(), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"batch": p["id"], "at": time.strftime("%Y-%m-%d %H:%M:%S"), "title": "Tidy media", "root": p["root"],
+                                "moves": moved, "removed_dirs": removed}) + "\n")
+    path = save_report(p)
+    msg = f"Done: {len(moved)} moved and renamed, {converted} converted" + (f", {recycled} originals sent to the Recycle Bin" if recycled else "") + "."
+    if problems: msg += f" {len(problems)} problem{'s' * (len(problems) != 1)}: " + "; ".join(problems[:6]) + (" …" if len(problems) > 6 else "")
+    job.percent = 100; job.message = msg; p["result"] = msg; p["report_file"] = path
+    return msg + f" Report: {path}"
+
+def save_report(p):
+    out = os.path.join(os.path.expanduser("~"), "Documents", "Scarlett Reports")
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, f"Tidy media {time.strftime('%Y-%m-%d %H%M')}.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("Tidy media: " + p["root"] + "\n\n" + summary(p) + "\n\n" + "\n\n".join(p["report"]) + "\n\nWhat went where:\n" + "\n".join(lines(p)) + "\n")
+        if p.get("result"): f.write("\n" + p["result"] + "\n")
+    return path
+
+# ---------------------------------------------------------------- the skill (for chatting)
+_plans = {}
+
+def _preview(folder):
+    p = plan(folder); _plans[os.path.normcase(resolve(folder))] = p
+    if not p["items"]: raise Skip(f"I didn't find any videos or music I recognise in {folder}.")
+    return "Tidy your media?\n\n" + summary(p) + "\n\n" + "\n".join(lines(p, 12)) + ("\n…" if len(p["items"]) > 12 else "") + \
+           ("\n\n" + "\n".join(p["report"][:6]) if p["report"] else "")
+
+@tool("tidy_media", "Sort a folder of TV shows, movies and music: look each one up online, rename to short clean names, put TV into "
+      "Show > Season folders and everything into genre folders, convert to mp4/mp3 (originals go to the Recycle Bin), and report "
+      "missing episodes and related movies. Shows the whole plan and waits for the user to allow it.",
+      {"folder": "the folder to tidy (a path, or downloads / videos / music …)"}, dangerous=True, explain=_preview)
+def tidy_media(folder):
+    import jobs
+    p = _plans.pop(os.path.normcase(resolve(folder)), None) or plan(folder)
+    jobs.submit(f"Tidy {os.path.basename(p['root']) or p['root']}", lambda job: run(p, job), kind="tidy")
+    return "Started: I'm sorting, renaming and converting in the background. I'll tell you when it's done, with a report."

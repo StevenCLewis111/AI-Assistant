@@ -112,7 +112,7 @@ def test_cancel_a_long_one(media, monkeypatch):
 def test_refusals_and_info(media, tmp_path):
     v, m, p = media
     assert "no picture" in router.run("convert_file", {"path": str(m / "song.flac"), "to": "mp4"}) or "can't turn" in router.run("convert_file", {"path": str(m / "song.flac"), "to": "mp4"})
-    assert "outside the folders" in router.run("convert_file", {"path": str(tmp_path / "x.mp4"), "to": "mp3"})
+    assert "not allowed to use" in router.run("convert_file", {"path": str(tmp_path / "x.mp4"), "to": "mp3"})       # no one to ask
     assert "can't make .xyz" in router.run("convert_file", {"path": str(m / "song.flac"), "to": "xyz"})
     info = router.run("media_info", {"path": str(v / "Holiday.mkv")})
     assert "0:03 long" in info and "640x360" in info and "1 subtitle" in info

@@ -27,8 +27,8 @@ def repo_folder():
 def remote_url():
     return C.get("github.remote") or f"https://github.com/{C.get('updates.repo')}.git"
 
-def git(args, cwd=None, check=True, timeout=300, auth=False):
-    """run git; returns its output. auth=True adds GITHUB_TOKEN (if you saved one) for this one command."""
+def git(args, cwd=None, check=True, timeout=300, auth=False, rc=False):
+    """run git; returns its output (or its exit code with rc=True). auth=True adds GITHUB_TOKEN (if you saved one) for this one command."""
     exe = shutil.which("git")
     if not exe: raise PublishError("Git isn't installed. Get it from git-scm.com, then try again.")
     pre = []
@@ -41,6 +41,8 @@ def git(args, cwd=None, check=True, timeout=300, auth=False):
     out = (r.stdout + r.stderr).strip()
     if token: out = out.replace(token, "***")
     log.info("git %s -> %s", " ".join(a for a in args if "AUTHORIZATION" not in a)[:200], r.returncode)
+    if r.returncode != 0 and out: log.warning("git said: %s", out[-1500:])
+    if rc: return r.returncode
     if check and r.returncode != 0: raise PublishError(f"git {args[0]} failed:\n{out[-1500:]}")
     return out
 
@@ -94,16 +96,22 @@ def publish(src=None, say=None):
     p = plan(src); tag = p["tag"]
     say("getting your GitHub copy ready…")
     repo = ensure_clone()
-    git(["fetch", "origin", "--tags"], cwd=repo, auth=True)
-    branch = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo).strip() or "main"
-    dirty = bool(git(["status", "--porcelain"], cwd=repo).strip())
-    if not dirty:
-        git(["merge", "--ff-only", f"origin/{branch}"], cwd=repo, check=False)
+    git(["fetch", "origin", "--tags", "--prune", "--prune-tags"], cwd=repo, auth=True)
+    branch = (git(["rev-parse", "--abbrev-ref", "origin/HEAD"], cwd=repo, check=False).strip().split("/")[-1]
+              or git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo).strip() or "main")
+    if branch == "HEAD": branch = "main"
+    # This folder is only a copy for publishing (the real files are Scarlett's own folder), so it's brought exactly up to
+    # GitHub's latest first. A copy that had fallen behind, or kept a half-finished publish, is why GitHub refused before.
+    git(["checkout", "-q", "-B", branch, f"origin/{branch}"], cwd=repo)
+    git(["reset", "-q", "--hard", f"origin/{branch}"], cwd=repo); git(["clean", "-q", "-fd"], cwd=repo)
     tags = set(git(["tag", "--list"], cwd=repo).split())
     if tag in tags:
         at = git(["rev-list", "-n", "1", tag], cwd=repo).strip()
-        raise PublishError(f"Version {p['version']} is already on GitHub (tag {tag}, commit {at[:7]}). "
-                           "Put a new number in VERSION (and a CHANGELOG.md section) to publish again.")
+        on_main = git(["merge-base", "--is-ancestor", at, f"origin/{branch}"], cwd=repo, check=False, rc=True) == 0
+        if on_main:
+            raise PublishError(f"Version {p['version']} is already on GitHub. Put a new number in VERSION (and a CHANGELOG.md section) to publish again.")
+        say(f"removing a half-finished {tag} left on GitHub by an earlier try…")              # a tag whose code never arrived
+        git(["push", "origin", f":refs/tags/{tag}"], cwd=repo, auth=True); git(["tag", "-d", tag], cwd=repo, check=False)
     say("copying my files…")
     changed, removed, total = _sync(src, repo)
     git(["add", "-A"], cwd=repo)
@@ -113,7 +121,7 @@ def publish(src=None, say=None):
     git(_identity(repo) + ["tag", "-a", tag, "-m", f"Scarlett {p['version']}"], cwd=repo)
     say("uploading to GitHub (a sign-in window may pop up)…")
     try:
-        git(["push", "origin", f"HEAD:{branch}", tag], cwd=repo, auth=True, timeout=600)
+        git(["push", "--atomic", "origin", f"HEAD:{branch}", tag], cwd=repo, auth=True, timeout=600)     # all or nothing
     except PublishError as e:
         git(["tag", "-d", tag], cwd=repo, check=False)                     # so the next try can make it again
         hint = ("Git couldn't sign in to GitHub. Run publish.bat (or try again) and complete the GitHub sign-in window, "

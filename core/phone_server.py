@@ -15,7 +15,7 @@ API (all JSON):
                                 {"type": "text"|"tool"|"result"|"confirm"|"error"|"done"|"command", ...}
     POST /api/confirm {id, yes} the phone's answer to an "Allow this?" question
 """
-import os, re, json, time, hmac, secrets, socket, threading, subprocess, shutil, http.server, urllib.parse
+import math, os, re, json, time, hmac, secrets, socket, threading, subprocess, shutil, http.server, urllib.parse
 import config as C, logs, assistant, commands, history, router, brain
 
 log = logs.get(__name__)
@@ -116,9 +116,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, {"name": C.get("assistant_name"), "user": C.get("user_name"), "brain": brain.describe(),
                                  "skills": sorted(router.TOOLS), "busy": assistant._turn.locked(),
                                  "version": __import__("updater").current_version(), "update": C.get("updates.available") or "",
-                                 "avatar": {"look": C.get("avatar.look") or {}},
+                                 "avatar": {"look": C.get("avatar.look") or {}, "saved": C.get("avatar.saved") or {}, "mode": C.get("avatar.mode") or "cartoon",
+                                            "model": model_info()},
+                                 "notices": NOTICES[-10:],
                                  "jobs": [{"id": j.id, "title": j.title, "status": j.status, "percent": round(j.percent),
                                            "message": j.message} for j in __import__("jobs").recent(8)]})
+            return
+        if path == "/api/model":
+            if self._authed():
+                if not os.path.isfile(MODEL): self._send(404, {"error": "No 3D model yet."}); return
+                with open(MODEL, "rb") as f: self._send(200, f.read(), "model/gltf-binary")
             return
         if path == "/api/history":
             if self._authed(): self._send(200, history.recent(30))
@@ -130,27 +137,58 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not full.startswith(os.path.realpath(folder) + os.sep) or not os.path.isfile(full):
             self._send(404, {"error": "not found"}); return
         with open(full, "rb") as f: data = f.read()
-        if name == "index.html": data = data.replace(b"{{NAME}}", C.get("assistant_name", "Scarlett").encode())
+        if name in ("index.html", "creator.html"): data = data.replace(b"{{NAME}}", C.get("assistant_name", "Scarlett").encode())
         if name == "manifest.webmanifest": data = data.replace(b"{{NAME}}", C.get("assistant_name", "Scarlett").encode())
         self._send(200, data, TYPES.get(os.path.splitext(name)[1], "application/octet-stream"),
                    {"Cache-Control": "no-cache"})
+
+    def _upload(self):
+        """POST /api/upload (raw bytes, X-Filename header): a picture or document for the next message"""
+        import attachments
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 60 << 20: self._send(413, {"error": "That file is too big (60 MB at most)."}); return
+        data = self.rfile.read(n)
+        name = urllib.parse.unquote(self.headers.get("X-Filename") or "picture.jpg")
+        self._send(200, {"path": attachments.save_upload(name, data), "name": name})
+
+    def _model_upload(self):
+        """POST /api/model: the realistic 3D Scarlett (.glb from MetaPerson, Avaturn…); an empty body removes it"""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n == 0:
+            if os.path.exists(MODEL): os.remove(MODEL)
+            C.set("avatar.mode", "cartoon"); self._send(200, {"ok": True, "model": model_info()}); return
+        if n > MODEL_MAX: self._send(413, {"error": "That model is over %d MB." % (MODEL_MAX >> 20)}); return
+        data = b""
+        while len(data) < n:
+            chunk = self.rfile.read(min(1 << 20, n - len(data)))
+            if not chunk: break
+            data += chunk
+        try: save_model(data)
+        except ValueError as e: self._send(400, {"error": str(e)}); return
+        self._send(200, {"ok": True, "model": model_info()})
 
     # ------------- POST: chat and confirm
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         if not self._authed(): return
+        if path == "/api/model": self._model_upload(); return
+        if path == "/api/upload": self._upload(); return
         body = self._body()
         if path == "/api/confirm":
             p = _pending.get(str(body.get("id")))
             if not p: self._send(404, {"error": "That question has expired."}); return
             p["yes"] = bool(body.get("yes")); p["event"].set(); self._send(200, {"ok": True}); return
         if path == "/api/avatar":
-            look = body.get("look") if isinstance(body.get("look"), dict) else {}
-            clean = {k: v for k, v in look.items() if k in ("hair", "eyes", "skin", "outfit") and isinstance(v, str)
-                     and re.fullmatch(r"#[0-9a-fA-F]{6}", v)}
-            C.set("avatar.look", clean); self._send(200, {"ok": True, "look": clean}); return
+            look = clean_look(body.get("look"))
+            C.set("avatar.look", look)
+            if body.get("mode") in ("cartoon", "3d"): C.set("avatar.mode", body["mode"])
+            if isinstance(body.get("saved"), dict):
+                saved = {str(k)[:30]: clean_look(v) for k, v in list(body["saved"].items())[:24] if str(k).strip()}
+                C.set("avatar.saved", saved)
+            self._send(200, {"ok": True, "look": look, "saved": C.get("avatar.saved") or {}}); return
         if path != "/api/chat": self._send(404, {"error": "not found"}); return
         text = str(body.get("text") or "").strip()[:4000]
+        if not text and body.get("attachments"): text = "What's this?"
         if not text: self._send(400, {"error": "Say something first."}); return
 
         self.send_response(200); self.send_header("Content-Type", "application/x-ndjson")
@@ -170,9 +208,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             answered = p["event"].wait(120); _pending.pop(cid, None)
             return answered and p["yes"]
 
-        log.info("phone asks: %s", text[:200]); answer = ""
+        import attachments as A
+        up = os.path.realpath(A.uploads())
+        files = [p for p in (body.get("attachments") or [])[:8] if isinstance(p, str)
+                 and os.path.realpath(p).startswith(up + os.sep) and os.path.isfile(p)]          # only files sent from the phone
+        log.info("phone asks: %s%s", text[:200], f" (+{len(files)} files)" if files else ""); answer = ""
         try:
-            for kind, value in assistant.respond(text, confirm=confirm):
+            for kind, value in assistant.respond(text, confirm=confirm, attachments=files):
                 if kind == "text": emit({"type": "text", "text": value})
                 elif kind == "tool": emit({"type": "tool", "name": value["name"], "args": value["args"]})
                 elif kind == "result": emit({"type": "result", "name": value["name"], "text": value["result"][:600]})
@@ -184,15 +226,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try: fn(text, answer)
             except Exception: log.exception("phone listener failed")
 
+MODEL = C.path("config", "avatar", "scarlett.glb")
+MODEL_MAX = 120 << 20
+
+def model_info():
+    if not os.path.isfile(MODEL): return None
+    return {"size": os.path.getsize(MODEL), "changed": int(os.path.getmtime(MODEL))}
+
+def save_model(data):
+    """check it really is a .glb (binary glTF 2) and keep it as Scarlett's 3D model"""
+    if len(data) < 20 or data[:4] != b"glTF" or int.from_bytes(data[4:8], "little") != 2:
+        raise ValueError("That isn't a .glb file. Export her as GLB (binary glTF) and try again.")
+    os.makedirs(os.path.dirname(MODEL), exist_ok=True)
+    tmp = MODEL + ".part"
+    with open(tmp, "wb") as f: f.write(data)
+    os.replace(tmp, MODEL); C.set("avatar.mode", "3d")
+    log.info("3D model saved (%d MB)", len(data) >> 20)
+
+NOTICES = []                     # reminders and timers that went off, for the phone to show (the last 20)
+
+def notice(text):
+    NOTICES.append({"id": (NOTICES[-1]["id"] + 1) if NOTICES else int(time.time()), "text": text}); del NOTICES[:-20]
+
+def clean_look(look):
+    """the character creator's look, checked: short names; values are a #rrggbb colour, a style word or a number from -1 to 1.
+    (phone/avatar.js checks each value against her real options again when it draws her.)"""
+    out = {}
+    if not isinstance(look, dict): return out
+    for k, v in list(look.items())[:80]:
+        if not (isinstance(k, str) and re.fullmatch(r"[A-Za-z]{1,24}", k)): continue
+        if isinstance(v, bool): continue
+        if isinstance(v, (int, float)) and math.isfinite(v): out[k] = round(max(-1.0, min(1.0, float(v))), 3)
+        elif isinstance(v, str) and (re.fullmatch(r"#[0-9a-fA-F]{6}", v) or re.fullmatch(r"[a-z]{1,16}", v)): out[k] = v
+    return out
+
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-def start():
+def creator_link():
+    """the character creator, opened in the PC's browser (makes sure the server is running, on this PC at least)"""
+    if not running(): start(local_only=True)
+    return "http://127.0.0.1:%s/creator.html#pair=%s" % (C.get("phone.port"), token())
+
+def start(local_only=False):
     """start listening (Settings > Phone, or at start-up when phone.enabled). Returns the address to open on the phone."""
     global _server, _thread
     stop(); token()
-    host = "127.0.0.1" if C.get("phone.network") == "tailscale" else "0.0.0.0"
+    host = "127.0.0.1" if local_only or C.get("phone.network") == "tailscale" else "0.0.0.0"
     _server = Server((host, int(C.get("phone.port"))), Handler)
     _thread = threading.Thread(target=_server.serve_forever, name="phone server", daemon=True); _thread.start()
     log.info("phone server on %s:%s (%s)", host, C.get("phone.port"), C.get("phone.network"))

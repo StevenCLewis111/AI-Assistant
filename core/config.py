@@ -27,7 +27,9 @@ DEFAULTS = {
         # openai     any OpenAI-compatible service (OpenAI, LM Studio, ...) at "url", key OPENAI_API_KEY
         # anthropic  Claude, key ANTHROPIC_API_KEY
         "engine": "ollama",
-        "model": "llama3.2:3b",                            # ~2 GB, fits the A380's 6 GB with room to spare; try "qwen3:8b" for smarter + slower
+        "model": "qwen3:4b",
+        "cloud_model": "claude-sonnet-5-5",                  # the Claude brain (engine anthropic): claude-sonnet-5-5 | claude-haiku-5-5 | claude-opus-5-5
+        "eyes": "",                                         # picture-reading brain (Ollama); empty = the first one installed, else gemma3:4b                            # ~2 GB, fits the A380's 6 GB with room to spare; try "qwen3:8b" for smarter + slower
         "url": "http://127.0.0.1:8080/v1",
         "ollama_url": "http://127.0.0.1:11434/v1",
         "temperature": 0.6,
@@ -35,12 +37,14 @@ DEFAULTS = {
         "max_tokens": 1024,
     },
     "tools": {
+        "access": "everything",                            # everything (all drives, except Windows' system folders) | listed
         "allowed_folders": ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures", "~/Videos", "~/Music"],   # file tools can't look outside these
-        "max_tool_rounds": 5,                              # tool calls the brain may make for one question
+        "max_tool_rounds": 10,                              # tool calls the brain may make for one question
     },
     "ui": {
         "hotkey": "ctrl+alt+space",                        # shows / hides the window from any app
         "tray": True,
+        "close_to_tray": False,                            # ✕ quits; True: ✕ only hides her by the clock (tray icon)
         "text_scale": 1.0,
         "always_on_top": False,
     },
@@ -68,8 +72,19 @@ DEFAULTS = {
     "avatar": {
         "show": True,                                      # the animated Scarlett in the PC window (the phone has its own switch)
         "view": "auto",                                    # auto (close-up to talk, full body otherwise) | close | full
-        "look": {},                                        # her colours: {"hair": "#b3122e", "eyes": ..., "skin": ..., "outfit": ...}
+        "look": {},                                        # her look from the character creator: styles, colours, sliders
+        "saved": {},                                       # looks saved in the creator: {"name": look}
+        "mode": "cartoon",                                 # cartoon | 3d (the realistic model, if you've added one)
     },
+    "addons": {
+        "packs": [],                                       # skill packs turned on in Downloads, e.g. ["fun-weather"]
+    },
+    "voice": {
+        "speak": False,                                    # read answers out loud on the PC (needs the voice add-on + a voice)
+        "name": "",                                        # which downloaded voice, e.g. en_US-amy-medium
+        "speed": 1.0,
+    },
+    "units": "imperial",                                   # imperial (°F, mph) | metric (°C, km/h)
     "github": {
         "folder": "",                                      # your local copy of the repo; empty = C:\\Users\\<you>\\<repo name>
         "remote": "",                                      # empty = https://github.com/<updates.repo>.git
@@ -91,6 +106,15 @@ def _merge(base, mine):
         out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
     return out
 
+def _upgrade(d):
+    """settings from older versions, brought up to date (once)"""
+    done = d.setdefault("upgraded", [])
+    if "brain-qwen3" not in done:                     # Llama 3.2 3B was the old default; it's poor at using skills
+        if (d.get("brain") or {}).get("model") in (None, "llama3.2:3b"): d.setdefault("brain", {})["model"] = "qwen3:4b"
+        if (d.get("tools") or {}).get("max_tool_rounds", 10) < 10: d["tools"]["max_tool_rounds"] = 10
+        done.append("brain-qwen3")
+    return d
+
 def load():
     """settings.json over the defaults (a missing or broken file = the defaults, written back so you can edit it)"""
     global _data
@@ -100,8 +124,9 @@ def load():
             try:
                 with open(SETTINGS_FILE, encoding="utf-8") as f: mine = json.load(f)
             except (OSError, ValueError): mine = {}
-        _data = _merge(DEFAULTS, mine)
-        if not os.path.exists(SETTINGS_FILE): save()
+        before = json.dumps(mine.get("upgraded"))
+        _data = _upgrade(_merge(DEFAULTS, mine))
+        if not os.path.exists(SETTINGS_FILE) or json.dumps(_data.get("upgraded")) != before: save()
         return _data
 
 def save():

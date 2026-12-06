@@ -1,0 +1,232 @@
+{
+  "assistant_name": "Scarlett",
+  "user_name": "Steve",
+  "brain": {
+    "engine": "ollama",
+    "model": "qwen3:8b",
+    "cloud_model": "claude-sonnet-5-5",
+    "eyes": "",
+    "url": "http://127.0.0.1:8080/v1",
+    "ollama_url": "http://127.0.0.1:11434/v1",
+    "temperature": 0.6,
+    "thinking": true,
+    "max_tokens": 1024
+  },
+  "tools": {
+    "access": "everything",
+    "allowed_folders": [
+      "~/Documents",
+      "~/Downloads",
+      "~/Desktop",
+      "~/Pictures",
+      "~/Videos",
+      "~/Music"
+    ],
+    "max_tool_rounds": 10
+  },
+  "ui": {
+    "hotkey": "ctrl+alt+space",
+    "tray": true,
+    "close_to_tray": false,
+    "text_scale": 1.0,
+    "always_on_top": false
+  },
+  "organize": {
+    "rules": []
+  },
+  "media": {
+    "library": "",
+    "rename": true,
+    "genre_order": []
+  },
+  "phone": {
+    "enabled": false,
+    "network": "wifi",
+    "port": 8765,
+    "token": "R79fjdmTkXBEIsLfXInN3Mhcou11UdlE"
+  },
+  "updates": {
+    "repo": "StevenCLewis111/AI-Assistant",
+    "auto_check": true,
+    "last_check": "2026-12-05 16:55",
+    "available": ""
+  },
+  "avatar": {
+    "show": true,
+    "view": "auto",
+    "look": {
+      "top": "sweater",
+      "bottom": "skirt",
+      "belt": "off",
+      "glasses": "oval",
+      "earrings": "studs",
+      "necklace": "pendant",
+      "skin": "#f3d3c3",
+      "eyes": "#3b82f6",
+      "hair": "#a84a2c",
+      "lips": "#c27c80",
+      "accent": "#1c1c22",
+      "bottomColour": "#1c1c22",
+      "tightsColour": "#2b2f3f",
+      "jewel": "#d9b45a",
+      "blush": 0.0,
+      "height": -1.0,
+      "build": -1.0,
+      "shoulders": -0.65,
+      "waist": -0.75,
+      "hips": -0.7,
+      "headSize": -0.8,
+      "faceWidth": -0.6,
+      "jaw": -0.7,
+      "chin": -0.2,
+      "noseSize": -0.2,
+      "noseLength": -0.05,
+      "lipFull": 0.2,
+      "eyeSize": -0.75,
+      "eyeSpacing": -0.3,
+      "eyeHeight": 0.2,
+      "hairLength": -0.4
+    },
+    "saved": {
+      "My look 1": {
+        "top": "sweater",
+        "shoes": "boots",
+        "belt": "off",
+        "glasses": "oval",
+        "earrings": "studs",
+        "necklace": "pendant",
+        "skin": "#f3d3c3",
+        "eyes": "#3b82f6",
+        "hair": "#a84a2c",
+        "lips": "#c27c80",
+        "outfit": "#1c1c22",
+        "bottomColour": "#1c1c22",
+        "jewel": "#d9b45a",
+        "blush": 0.0,
+        "height": -1.0,
+        "build": -1.0,
+        "shoulders": -0.65,
+        "waist": -0.75,
+        "hips": -0.7,
+        "headSize": -0.8,
+        "faceWidth": -0.6,
+        "jaw": -0.7,
+        "chin": -0.2,
+        "noseSize": -0.2,
+        "noseLength": -0.05,
+        "lipFull": 0.2,
+        "eyeSize": -0.75,
+        "eyeSpacing": -0.3,
+        "eyeHeight": 0.2,
+        "hairLength": -0.4
+      },
+      "My look 2": {
+        "top": "sweater",
+        "belt": "off",
+        "glasses": "oval",
+        "earrings": "studs",
+        "necklace": "pendant",
+        "skin": "#f3d3c3",
+        "eyes": "#3b82f6",
+        "hair": "#a84a2c",
+        "lips": "#c27c80",
+        "accent": "#1c1c22",
+        "bottomColour": "#1c1c22",
+        "tightsColour": "#2b2f3f",
+        "jewel": "#d9b45a",
+        "blush": 0.0,
+        "height": -1.0,
+        "build": -1.0,
+        "shoulders": -0.65,
+        "waist": -0.75,
+        "hips": -0.7,
+        "headSize": -0.8,
+        "faceWidth": -0.6,
+        "jaw": -0.7,
+        "chin": -0.2,
+        "noseSize": -0.2,
+        "noseLength": -0.05,
+        "lipFull": 0.2,
+        "eyeSize": -0.75,
+        "eyeSpacing": -0.3,
+        "eyeHeight": 0.2,
+        "hairLength": -0.4
+      },
+      "My look 3": {
+        "top": "sweater",
+        "bottom": "skirt",
+        "belt": "off",
+        "glasses": "oval",
+        "earrings": "studs",
+        "necklace": "pendant",
+        "skin": "#f3d3c3",
+        "eyes": "#3b82f6",
+        "hair": "#a84a2c",
+        "lips": "#c27c80",
+        "accent": "#1c1c22",
+        "bottomColour": "#1c1c22",
+        "tightsColour": "#2b2f3f",
+        "jewel": "#d9b45a",
+        "blush": 0.0,
+        "height": -1.0,
+        "build": -1.0,
+        "shoulders": -0.65,
+        "waist": -0.75,
+        "hips": -0.7,
+        "headSize": -0.8,
+        "faceWidth": -0.6,
+        "jaw": -0.7,
+        "chin": -0.2,
+        "noseSize": -0.2,
+        "noseLength": -0.05,
+        "lipFull": 0.2,
+        "eyeSize": -0.75,
+        "eyeSpacing": -0.3,
+        "eyeHeight": 0.2,
+        "hairLength": -0.4
+      }
+    },
+    "mode": "cartoon"
+  },
+  "addons": {
+    "packs": [
+      "fun-games",
+      "fun-jokes",
+      "fun-money",
+      "fun-space",
+      "fun-trivia",
+      "fun-weather",
+      "fun-wiki"
+    ]
+  },
+  "voice": {
+    "speak": true,
+    "name": "en_US-amy-medium",
+    "speed": 1.0
+  },
+  "units": "imperial",
+  "github": {
+    "folder": "",
+    "remote": ""
+  },
+  "convert": {
+    "use_gpu": true,
+    "ffmpeg": ""
+  },
+  "history_turns": 16,
+  "debug": false,
+  "upgraded": [
+    "brain-qwen3"
+  ],
+  "tidy": {
+    "videos": true,
+    "music": true,
+    "genres": true,
+    "video_to_mp4": true,
+    "music_to_mp3": true,
+    "recycle": true,
+    "keep_quality": false,
+    "folder": "F:\\Videos\\Family Series\\Cartoons",
+    "library": ""
+  }
+}

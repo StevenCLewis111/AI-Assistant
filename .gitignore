@@ -9,3 +9,8 @@ config/theme.json
 backups/
 .update_manifest.json
 *.new
+config/avatar/
+addons/
+config/memory.json
+config/reminders.json
+uploads/

@@ -12,7 +12,7 @@ messages use the OpenAI shape: {"role": "system"|"user"|"assistant"|"tool", "con
 
 Engines (settings brain.engine): ollama / llama / openai speak the OpenAI API; anthropic is translated.
 """
-import json, urllib.request, urllib.error
+import json, re, urllib.request, urllib.error
 import config as C, logs
 
 log = logs.get(__name__)
@@ -25,7 +25,7 @@ def stop(): _stop["now"] = True          # the Stop button: the current answer e
 def describe():
     e = C.get("brain.engine")
     return {"ollama": f"{C.get('brain.model')} on this PC (Ollama)", "llama": "llama-server (local)",
-            "openai": "OpenAI-compatible service", "anthropic": "Claude (cloud)"}.get(e, e)
+            "openai": "OpenAI-compatible service", "anthropic": f"Claude ({C.get('brain.cloud_model') or 'claude-sonnet-5-5'})"}.get(e, e)
 
 def _endpoint():
     e = C.get("brain.engine")
@@ -39,10 +39,68 @@ def _endpoint():
 
 def chat(messages, tools=None):
     _stop["now"] = False
-    if C.get("brain.engine") == "anthropic":
-        yield from _anthropic(messages, tools)
-    else:
-        yield from _openai(messages, tools)
+    e = C.get("brain.engine")
+    if e == "anthropic": yield from _anthropic(messages, tools)
+    elif e == "ollama": yield from _ollama(messages, tools)
+    else: yield from _openai(messages, tools)
+
+# ---------------------------------------------------------------- Ollama, spoken to directly
+# (its OpenAI-style door can't set how much it reads at once: by default only 2-4 thousand tokens, and it silently drops
+# the beginning (her instructions and skills) when there's more. Here num_ctx makes room for all of it.)
+def to_ollama(messages):
+    out, names = [], {}
+    for m in messages:
+        n = {"role": m["role"], "content": m.get("content") or ""}
+        for c in m.get("tool_calls") or []: names[c.get("id")] = (c.get("function") or {}).get("name", "")
+        if m.get("tool_calls"):
+            n["tool_calls"] = []
+            for c in m["tool_calls"]:
+                fn = c.get("function") or {}; args = fn.get("arguments")
+                if isinstance(args, str):
+                    try: args = json.loads(args) if args.strip() else {}
+                    except ValueError: args = {}
+                n["tool_calls"].append({"function": {"name": fn.get("name", ""), "arguments": args or {}}})
+        if m["role"] == "tool" and names.get(m.get("tool_call_id")): n["tool_name"] = names[m["tool_call_id"]]
+        out.append(n)
+    return out
+
+def parse_ollama_stream(lines):
+    calls, reason = [], "stop"
+    for raw in lines:
+        if _stop["now"]: reason = "stopped"; break
+        line = raw.decode("utf-8", errors="replace").strip() if isinstance(raw, bytes) else raw.strip()
+        if not line: continue
+        try: obj = json.loads(line)
+        except ValueError: continue
+        if obj.get("error"): raise BrainError("The brain said: " + str(obj["error"])[:300])
+        msg = obj.get("message") or {}
+        if msg.get("content"): yield "text", msg["content"]
+        for c in msg.get("tool_calls") or []:
+            fn = c.get("function") or {}; args = fn.get("arguments")
+            if isinstance(args, str):
+                try: args = json.loads(args)
+                except ValueError: args = {"_raw": args}
+            calls.append({"id": f"call_{len(calls)}", "name": fn.get("name", ""), "args": args or {}})
+        if obj.get("done"):
+            reason = obj.get("done_reason") or "stop"; break
+    for c in calls: yield "tool_call", c
+    yield "done", "tool_calls" if calls else reason
+
+def _ollama(messages, tools):
+    base, _ = _endpoint()
+    base = re.sub(r"/v1/?$", "", base)
+    body = {"model": C.get("brain.model") or "llama3.2:3b", "messages": to_ollama(messages), "stream": True,
+            "think": bool(C.get("brain.thinking", False)),
+            "options": {"num_ctx": int(C.get("brain.context", 12288)), "temperature": C.get("brain.temperature", 0.6),
+                        "num_predict": C.get("brain.max_tokens", 1024)}}
+    if tools: body["tools"] = tools
+    log.debug("request to %s: %s", base, json.dumps(body)[:4000])
+    try: resp = _post_stream(base + "/api/chat", body, {})
+    except BrainError as e:
+        if "think" in str(e).lower() and "support" in str(e).lower():               # an older brain without a thinking switch
+            body.pop("think", None); resp = _post_stream(base + "/api/chat", body, {})
+        else: raise
+    with resp: yield from parse_ollama_stream(resp)
 
 # ---------------------------------------------------------------- OpenAI-compatible (llama-server, Ollama, LM Studio, OpenAI)
 def _post_stream(url, body, headers):
@@ -127,7 +185,7 @@ def _anthropic(messages, tools):
     key = C.env("ANTHROPIC_API_KEY")
     if not key: raise BrainError("No ANTHROPIC_API_KEY in config/.env")
     system, msgs, atools = to_anthropic(messages, tools)
-    body = {"model": C.get("brain.model") or "claude-sonnet-5-5", "max_tokens": C.get("brain.max_tokens", 1024),
+    body = {"model": C.get("brain.cloud_model") or "claude-sonnet-5-5", "max_tokens": max(2048, C.get("brain.max_tokens", 1024)),
             "system": system, "messages": msgs, "stream": True, "temperature": C.get("brain.temperature", 0.6)}
     if atools: body["tools"] = atools
     resp = _post_stream("https://api.anthropic.com/v1/messages", body, {"x-api-key": key, "anthropic-version": "2023-06-01"})
@@ -153,3 +211,18 @@ def _anthropic(messages, tools):
         b = blocks[i]
         yield "tool_call", {"id": b["id"], "name": b["name"], "args": json.loads(b["args"] or "{}")}
     yield "done", reason
+
+def anthropic_look(image_b64, question):
+    """Claude looks at a picture (JPEG, base64) and answers"""
+    key = C.env("ANTHROPIC_API_KEY")
+    if not key: raise BrainError("No ANTHROPIC_API_KEY in config/.env")
+    body = {"model": C.get("brain.cloud_model") or "claude-sonnet-5-5", "max_tokens": 1500,
+            "messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
+                                                      {"type": "text", "text": question}]}]}
+    req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r: d = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise BrainError(f"Claude said no ({e.code}): {e.read().decode(errors='replace')[:300]}") from None
+    return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text").strip()

@@ -85,11 +85,12 @@ def test_rename_and_move_ask_first(isolated):
     assert os.path.exists(isolated / "Documents" / "Beach day.jpg")
     assert "undo" in router.run("organize_history", {}).lower() or "Move" in router.run("organize_history", {})
 
-def test_outside_allowed_folders_is_refused(isolated, tmp_path):
-    out = router.run("organize_folder", {"folder": str(tmp_path), "how": "type"}, confirm=ask(True))
-    assert "outside the folders" in out
+def test_outside_allowed_folders_asks_first(isolated, tmp_path):
+    out = router.run("organize_folder", {"folder": str(tmp_path), "how": "type"}, confirm=ask(False))   # said no to the folder
+    assert "not allowed to use" in out and str(tmp_path) not in C.get("tools.allowed_folders")
     f = make(isolated / "Downloads" / "a.txt")
-    assert "outside" in router.run("move_item", {"source": f, "destination_folder": str(tmp_path)}, confirm=ask(True))
+    assert "not allowed to use" in router.run("move_item", {"source": f, "destination_folder": str(tmp_path)}, confirm=ask(False))
+    assert os.path.exists(f)
 
 def test_nothing_to_do_does_not_ask(isolated):
     seen = []

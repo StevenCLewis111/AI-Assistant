@@ -20,7 +20,8 @@ import config as C, logs
 
 log = logs.get(__name__)
 API = "https://api.github.com"
-KEEP = ("config/settings.json", "config/.env", "config/theme.json")
+KEEP = ("config/settings.json", "config/.env", "config/theme.json", "config/memory.json", "config/reminders.json")
+KEEP_DIRS = ("config/avatar/", "addons/", "uploads/")                    # your 3D model of Scarlett: never part of the app, never touched by updates
 SKIP_DIRS = ("logs", "backups", ".venv", "venv", ".git", "__pycache__", ".pytest_cache")
 MANIFEST = ".update_manifest.json"
 
@@ -57,7 +58,7 @@ def tracked(root):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not (rel_d == "" and x in SKIP_DIRS)]
         for n in files:
             rel = f"{rel_d}/{n}" if rel_d else n
-            if rel in KEEP or rel == MANIFEST or n.endswith((".pyc", ".new")): continue
+            if rel in KEEP or rel == MANIFEST or rel.startswith(KEEP_DIRS) or n.endswith((".pyc", ".new")): continue
             out.append(rel)
     return sorted(out)
 
@@ -93,6 +94,14 @@ def _get(url, raw=False):
     except (urllib.error.URLError, OSError) as e:
         raise UpdateError(f"Couldn't reach GitHub: {getattr(e, 'reason', e)}") from None
 
+def words(info):
+    """the check's result in plain words"""
+    if info["newer"]: return f"Version {info['latest']} is out (you have {info['current']})."
+    if info.get("ahead"):
+        return (f"You have {info['current']}, which is newer than anything on GitHub (newest there: {info['latest']}). "
+                "Nothing to update. Publish to GitHub (Settings > GitHub) so your phone, other PCs and future updates get it.")
+    return f"You're up to date: version {info['current']}."
+
 def check(root=None):
     """the newest release vs this copy"""
     if (C.get("updates.repo") or "").lower() == "stevenclewis111/scarlett":          # the name used before the repo existed
@@ -104,6 +113,7 @@ def check(root=None):
             "name": rel.get("name") or tag, "url": rel.get("html_url"), "published": (rel.get("published_at") or "")[:10],
             "zip": asset["browser_download_url"] if asset else rel.get("zipball_url")}
     info["newer"] = newer(info["latest"], info["current"])
+    info["ahead"] = newer(info["current"], info["latest"])          # this copy is newer than anything on GitHub (not published yet)
     C.set("updates.last_check", time.strftime("%Y-%m-%d %H:%M"))
     if info["newer"]: C.set("updates.available", info["latest"])
     else: C.set("updates.available", "")

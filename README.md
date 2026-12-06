@@ -59,9 +59,76 @@ dots while she works (yellow), moves her lips as she talks (blue), smiles when a
 and raises her brows when she asks **Allow this?**. Tap her and she'll bounce.
 
 - **Phone:** the **◉** button switches to **face mode**: Scarlett fills the screen and her words appear as captions,
-  ideal with *Conversation mode* for talking hands-free. In **Settings** choose her **colours** (hair, eyes, skin,
-  outfit) or hide her. Colours are saved on the PC, so both match.
+  ideal with *Conversation mode* for talking hands-free. **Settings** can hide her.
 - **PC:** Settings > **Show Scarlett** turns her on or off.
+
+### Create-a-Scarlett (change everything about her)
+
+Phone: ⚙ > **Change her look**. PC: Settings > **Change her look…** (a page of the window; ‹ Back returns to Settings). Or just ask: *"change your
+hair to a blonde bob"*, *"put your glasses on"*.
+
+- **Body:** height, build, shoulders, waist, hips, head size, skin colour.
+- **Face / Eyes:** face width, jaw, chin, nose, mouth, lips, freckles; eye size, spacing, height, tilt, iris; brows.
+- **Hair:** long, wavy, bob, pixie, ponytail, braid, bun; swept, straight or curtain bangs, or a middle part; length; colour.
+- **Makeup:** lipstick, blush, lashes / liner, eyeshadow.
+- **Outfit:** jacket, T-shirt, tank, blouse, sweater, hoodie or dress; plain, stripes, dots, flowers, plaid; pants, jeans,
+  skirt or shorts; tights; sneakers, boots or flats; belt.
+- **Extras:** glasses, earrings, necklace, hat, and the headset (headset + mic, headphones or earbuds; off by default).
+
+Every colour has quick picks plus "any colour". **Start from** has ready-made looks and the ones you save.
+**Random** surprises you, **Undo** steps back. Her look is saved on the PC, so the phone and the PC window match.
+
+### Realistic 3D Scarlett
+
+1. On a computer, open **MetaPerson Creator** (avatarsdk.com, first avatar free) or **Avaturn** (avaturn.me), with
+   the permission of the person whose photo you use.
+2. Upload one sharp, straight-on photo: neutral face, even light, **glasses off** (add glasses in their editor afterwards).
+3. Choose hair and outfit there, and **export the full body as GLB**.
+4. On the PC: Settings > Change her look… > **3D model** > **Choose her .glb file…** (on the phone: Realistic 3D). Or download it to your PC and say
+   *"use my 3D model"* (she takes the newest .glb from Downloads).
+
+On the phone she blinks, looks around, lip-syncs and gestures with the model's own face shapes and skeleton, and the
+camera zooms in to talk. The PC window keeps the cartoon; the creator page shows her in 3D on the PC.
+Say *"switch to your cartoon look"* to go back. The model is kept in `config/avatar/`: it's never uploaded to
+GitHub and updates never touch it.
+
+## Tidy media (shows, movies, music)
+
+The **Tidy media** tab does the whole job; it doesn't need her brain, and nothing changes until you press **Do it**.
+
+1. Pick the folder (and, if you like, where the tidy library should go). Choose options: genre folders, convert to mp4 / mp3,
+   originals to the Recycle Bin, keep [1080p] in names.
+2. **Look it all up**: every video and song is looked up online (TVmaze, Wikidata, MusicBrainz; TMDB too with a key).
+   You get the plan, a report and "old name -> new place" for every file.
+3. **Do it**: move, rename, convert, check each new file plays the whole length, then send each original to the Recycle Bin.
+
+| What | Where it goes |
+|---|---|
+| `Pokemon.S01E01.DVDRip.XviD.avi` | `TV Shows\Anime\Pokémon\Season 01\Pokémon - S01E01 - Pokémon - I Choose You!.mp4` |
+| `Pokemon S01M01.avi` | `TV Shows\Anime\Pokémon\Season 01\Pokémon - S01M01.mp4` (after that season's episodes) |
+| `The.Matrix.1999.1080p.BluRay.x264.mkv` | `Movies\Sci-Fi\The Matrix (1999)\The Matrix (1999).mp4` |
+| `01 - daft punk - one more time (Official Video).flac` | `Music\Electronic\Daft Punk\Daft Punk - One More Time.mp3` |
+
+The report lists missing episodes and whole missing seasons, a show's movies, the other movies in a series you've started,
+and anything not recognised (home videos stay where they are). **Undo the moves** puts files back; converted originals are in
+the Recycle Bin. You can also ask her: *"tidy my Videos folder"*.
+
+## Downloads (add-ons)
+
+The **Downloads** tab has everything that doesn't come with Scarlett, each with its own button, plus **Download all**.
+Downloads run in the background one at a time while you keep chatting; Windows may ask you to allow Ollama, Git and Tailscale.
+
+| Group | What you get |
+|---|---|
+| Essentials | tray icon, Ctrl+Alt+Space hotkey, her animated picture, phone QR code, movie & TV name reader, converter (FFmpeg) |
+| Brain | Ollama (runs her brain on your PC), Llama 3.2 (quick), Qwen 3 (smarter), Gemma 3 and Moondream (she can look at pictures) |
+| Voice | her voice on the PC (Settings > Her voice), voices Amy, Jenny and HFC, and a 🎤 button to talk to her on the PC |
+| Fun skills | weather, jokes & facts, trivia quiz, Wikipedia & dictionary, NASA picture of the day, currency, dice & coins |
+| Apps | Git (publishing to GitHub), Tailscale (the phone app away from home) |
+
+You can also ask her: *"what add-ons can I get?"*, *"download the weather skill"*, *"download all the add-ons"*.
+Fun skills use free web services (Open-Meteo, Wikipedia, NASA, Open Trivia DB and others) and need no account.
+Weather comes in °F; set `"units": "metric"` in the settings file for °C.
 
 ## Tidying your folders
 

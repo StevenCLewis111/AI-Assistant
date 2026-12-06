@@ -7,7 +7,7 @@ import updater
 def _install_preview():
     try: info = updater.check()
     except updater.UpdateError as e: raise Skip(str(e))
-    if not info["newer"]: raise Skip(f"I'm already up to date (version {info['current']}).")
+    if not info["newer"]: raise Skip(updater.words(info))
     notes = info["notes"][:900] + ("…" if len(info["notes"]) > 900 else "")
     return (f"Update Scarlett from {info['current']} to {info['latest']}?\n\n{notes or '(no release notes)'}\n\n"
             "Your settings, keys, history and your own edits are kept. I'll back up first, test the new version, "
@@ -17,7 +17,7 @@ def _install_preview():
 def check_for_updates():
     try: info = updater.check()
     except updater.UpdateError as e: return str(e)
-    if not info["newer"]: return f"I'm up to date: version {info['current']}."
+    if not info["newer"]: return updater.words(info)
     return f"Version {info['latest']} is out (you have {info['current']}). What's new:\n{info['notes'][:1200]}\nSay \"update yourself\" to install it."
 
 @tool("install_update", "Install the newest version of Scarlett from GitHub, then restart.", dangerous=True, explain=_install_preview)

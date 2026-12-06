@@ -10,15 +10,16 @@ chat_window.py: the assistant's window (navy panels, green frames, yellow titles
 
 The brain works in a background thread; everything it says comes back through a queue the window reads every 30 ms.
 """
-import os, queue, threading, tkinter as tk
-import config as C, logs, assistant, commands, brain, local_ai, router, phone_server, updater, jobs
-import theme as T, extras, avatar as A
+import os, time, queue, logging, threading, tkinter as tk
+import config as C, logs, assistant, commands, brain, local_ai, router, phone_server, updater, jobs, addons
+import theme as T, extras, avatar as A, skin
 
 log = logs.get(__name__)
 
 class ChatWindow:
     def __init__(self, root):
         self.root, self.q, self.busy, self.visible = root, queue.Queue(), False, True
+        self._last_answer = ""
         self.name = C.get("assistant_name", "Scarlett")
         T.load_saved(); T.init_fonts(root, C.get("ui.text_scale", 1.0))
         root.title(self.name); root.geometry("980x720"); root.minsize(640, 480)
@@ -26,6 +27,7 @@ class ChatWindow:
         root.attributes("-topmost", bool(C.get("ui.always_on_top")))
         root.protocol("WM_DELETE_WINDOW", self.close_to_tray)
         self._icon()
+        skin.install_wheel(root)                               # the mouse wheel scrolls whatever it's over
 
         outer = T.Panel(root, pad=14); outer.pack(fill="both", expand=True, padx=12, pady=12)
         head = tk.Frame(outer); head.pack(fill="x"); self._bg(head)
@@ -36,14 +38,18 @@ class ChatWindow:
 
         tabs = tk.Frame(outer); tabs.pack(fill="x", pady=(12, 8)); self._bg(tabs)
         self.pages, self.tab_buttons = {}, {}
-        body = tk.Frame(outer); body.pack(fill="both", expand=True); self._bg(body)
+        body = tk.Frame(outer); body.pack(fill="both", expand=True); self._bg(body); self.body = body
         for name, build in (("Chat", self._chat_page), ("Skills", self._skills_page), ("Settings", self._settings_page),
-                            ("Phone", self._phone_page), ("Theme", self._theme_page), ("Log", self._log_page)):
+                            ("Tidy media", self._tidy_page), ("Downloads", self._downloads_page), ("Phone", self._phone_page), ("Theme", self._theme_page), ("Log", self._log_page)):
             b = T.Button(tabs, name, lambda n=name: self.show_page(n), kind="tab"); b.pack(side="left", padx=(0, 8))
             self.tab_buttons[name] = b; page = tk.Frame(body); self._bg(page); build(page); self.pages[name] = page
         self.show_page("Chat")
 
         phone_server.listeners.append(lambda q, a: self.q.put(("mirror", (q, a))))
+        from tools import everyday
+        everyday.listeners.append(lambda text: self.q.put(("call", (lambda: self._ring(text),))))
+        everyday._start()                                          # reminders and timers that were set before
+        import tools.look; tools.look.OPENERS.append(lambda: self.q.put(("call", (self.show, lambda: self.show_page("Look")))))
         jobs.listeners.append(lambda j: self.q.put(("job", j)))
         root.after(30, self._pump)
         threading.Thread(target=self._warm_up, name="start brain", daemon=True).start()
@@ -57,14 +63,21 @@ class ChatWindow:
         key = "panel2" if inner else "panel"; w.configure(bg=T.PALETTE[key]); T.on_change(lambda: w.configure(bg=T.PALETTE[key]))
 
     def _icon(self):
+        """her face: the window's corner, the taskbar and Alt+Tab (ui/assets/icon.png, scarlett.ico on Windows)"""
+        assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
         try:
-            img = tk.PhotoImage(width=32, height=32); img.put("#1a2033", to=(0, 0, 32, 32)); img.put("#22e05a", to=(0, 0, 32, 3))
-            img.put("#22e05a", to=(0, 29, 32, 32)); img.put("#22e05a", to=(0, 0, 3, 32)); img.put("#22e05a", to=(29, 0, 32, 32))
-            img.put("#f5c400", to=(11, 11, 21, 21)); self.root.iconphoto(True, img); self._icon_img = img
-        except tk.TclError: pass
+            if os.name == "nt": self.root.iconbitmap(default=os.path.join(assets, "scarlett.ico"))
+            img = tk.PhotoImage(file=os.path.join(assets, "icon.png"))
+            self.root.iconphoto(True, img); self._icon_img = img
+        except tk.TclError as e: log.info("window icon: %s", e)
 
     def show_page(self, name):
-        for n, p in self.pages.items(): p.pack_forget(); self.tab_buttons[n].set_active(n == name)
+        if name == "Look" and "Look" not in self.pages:                  # Change her look: built the first time it's opened
+            import look_page
+            page = tk.Frame(self.body); self._bg(page); self.pages["Look"] = page; self.look_page = look_page.LookPage(page, self)
+        for n, p in self.pages.items():
+            p.pack_forget()
+            if n in self.tab_buttons: self.tab_buttons[n].set_active(n == name or (name == "Look" and n == "Settings"))
         self.pages[name].pack(fill="both", expand=True)
         if name == "Log": self._refresh_log()
         if name == "Chat": self.entry.focus_set()
@@ -85,7 +98,7 @@ class ChatWindow:
         if C.get("avatar.show", True): self.avatar_box.pack(side="right", fill="y", padx=(10, 0))
         box = T.Panel(page, pad=0, inner=True); box.pack(fill="both", expand=True)
         self.chat = tk.Text(box, wrap="word", bd=0, padx=14, pady=10, state="disabled", cursor="arrow", height=10)
-        sb = tk.Scrollbar(box, command=self.chat.yview); self.chat.configure(yscrollcommand=sb.set)
+        sb = skin.scrollbar(box, self.chat.yview); self.chat.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y"); self.chat.pack(side="left", fill="both", expand=True)
         self._style_chat(); T.on_change(self._style_chat)
 
@@ -94,9 +107,45 @@ class ChatWindow:
         self.entry.pack(side="left", fill="x", expand=True)
         self.entry.bind("<Return>", self._enter); self.entry.bind("<Shift-Return>", lambda e: None)
         btns = tk.Frame(row); btns.pack(side="left", padx=(10, 0)); self._bg(btns)
-        self.send_btn = T.Button(btns, "Send", self.send, kind="go", width=6); self.send_btn.pack(fill="x")
-        self.stop_btn = T.Button(btns, "Stop", self.stop, kind="danger", width=6); self.stop_btn.pack(fill="x", pady=(6, 0))
+        self.send_btn = T.Button(btns, "Send", self.send, kind="go", width=5); self.send_btn.grid(row=0, column=0, sticky="we")
+        self.stop_btn = T.Button(btns, "Stop", self.stop, kind="danger", width=5); self.stop_btn.grid(row=0, column=1, sticky="we", padx=(6, 0))
         self.stop_btn.set_enabled(False)
+        self.mic_btn = T.Button(btns, "🎤", self._mic, width=5); self.mic_btn.grid(row=1, column=0, sticky="we", pady=(6, 0))
+        self.clip_btn = T.Button(btns, "📎", self._attach, width=5); self.clip_btn.grid(row=1, column=1, sticky="we", pady=(6, 0), padx=(6, 0))
+        self.attached = []                                            # pictures / documents going with the next message
+        self.chips = tk.Frame(row.master); self._bg(self.chips)
+        self.entry.bind("<Control-v>", self._paste, add="+")
+
+    # ---------------------------------------------------------------- attaching pictures and documents
+    def _attach(self):
+        from tkinter import filedialog
+        paths = filedialog.askopenfilenames(parent=self.root, title="Give her pictures or documents",
+                                            filetypes=[("Pictures and documents", "*.jpg *.jpeg *.png *.webp *.gif *.bmp *.heic *.pdf *.docx *.txt *.md *.csv"),
+                                                       ("All files", "*.*")])
+        for p in paths: self._add_attachment(os.path.normpath(p))
+
+    def _paste(self, e=None):
+        """Ctrl+V with a picture (or files) on the clipboard attaches it; text pastes as usual"""
+        import attachments
+        try: text = self.root.clipboard_get()
+        except tk.TclError: text = ""
+        if text and not os.path.isfile(text.strip().strip('"')): return None
+        p = attachments.clipboard_picture()
+        if p: self._add_attachment(p); return "break"
+        if text and os.path.isfile(text.strip().strip('"')): self._add_attachment(text.strip().strip('"')); return "break"
+        return None
+
+    def _add_attachment(self, p):
+        if p in self.attached or len(self.attached) >= 8: return
+        self.attached.append(p); self._paint_chips()
+
+    def _paint_chips(self):
+        for w in self.chips.winfo_children(): w.destroy()
+        if not self.attached: self.chips.pack_forget(); return
+        self.chips.pack(side="bottom", fill="x", after=self.entry.master, pady=(6, 0))
+        for p in self.attached:
+            name = os.path.basename(p); name = name if len(name) < 28 else name[:25] + "…"
+            T.Button(self.chips, f"📎 {name}  ×", lambda p=p: (self.attached.remove(p), self._paint_chips()), kind="tab").pack(side="left", padx=(0, 6))
 
     def _style_chat(self):
         P = self.chat
@@ -126,21 +175,70 @@ class ChatWindow:
 
     def send(self):
         text = self.entry.get("1.0", "end").strip()
+        if self.attached and not text: text = "What's this?" if len(self.attached) == 1 else "What are these?"
         if not text or self.busy: return
         self.entry.delete("1.0", "end")
         reply = commands.handle(text)
         if reply is commands.QUIT: self.quit(); return
         if reply is not None:
             self.say("user", text); self.say("system", reply); self.brain_label.configure(text="brain: " + brain.describe()); return
-        self.say("user", text); self.say("bot", ""); self.busy = True; self._tool_used = self._failed = False
-        self.send_btn.set_enabled(False); self.stop_btn.set_enabled(True); self.set_state("think", "thinking…")
-        threading.Thread(target=self._work, args=(text,), name="answer", daemon=True).start()
+        files, self.attached = self.attached, []; self._paint_chips()
+        self.say("user", text + "".join(f"\n📎 {os.path.basename(p)}" for p in files)); self.say("bot", ""); self.busy = True
+        self._tool_used = self._failed = False
+        self.send_btn.set_enabled(False); self.stop_btn.set_enabled(True); self.set_state("think", "looking…" if files else "thinking…")
+        threading.Thread(target=self._work, args=(text, files), name="answer", daemon=True).start()
 
     def stop(self):
         brain.stop(); self.set_state("idle", "stopped")
+        import voice; voice.stop()
 
-    def _work(self, text):
-        for kind, value in assistant.respond(text, confirm=self._confirm_from_worker):
+    # ---------------------------------------------------------------- reminders and timers going off
+    def _ring(self, text):
+        import phone_server
+        phone_server.notice(text)
+        self.say("bot", text + "\n"); self.avatar.set_state("wave"); self.show()
+        try: self.root.bell()
+        except tk.TclError: pass
+        if C.get("voice.speak"): self._speak(text)
+        pop = tk.Toplevel(self.root); pop.title(C.get("assistant_name", "Scarlett")); pop.attributes("-topmost", True); self._bg(pop)
+        T.Label(pop, text, kind="title", wraplength=420, justify="left").pack(padx=24, pady=(20, 10))
+        T.Button(pop, "OK", pop.destroy, kind="go").pack(pady=(0, 18))
+        pop.update_idletasks()
+        x = self.root.winfo_screenwidth() - pop.winfo_width() - 40; y = self.root.winfo_screenheight() - pop.winfo_height() - 90
+        pop.geometry(f"+{max(0, x)}+{max(0, y)}"); pop.lift(); pop.focus_force()
+
+    # ---------------------------------------------------------------- her voice and the mic (add-ons from Downloads)
+    def _speak(self, text):
+        import voice
+        if not text or not voice.ready(): return
+        post = lambda *m: self.q.put(("call", m))
+        voice.say(text, on_start=lambda: post(lambda: (self.avatar.speaking(True), self.set_state("speak", "speaking…"))),
+                  on_word=lambda: post(self.avatar.pulse),
+                  on_end=lambda: post(lambda: (self.avatar.speaking(False), self.set_state("idle", "ready") if not self.busy else None)))
+
+    def _mic(self):
+        import ears
+        if not ears.ready():
+            self.say("system", "To talk to me on the PC, get \"Talk to her on the PC\" in the Downloads tab."); self.show_page("Downloads"); return
+        if getattr(self, "_listening", False): ears.stop(); self.mic_btn.configure(text="…"); return
+        self._listening = True; self.mic_btn.configure(text="■ Stop"); self.set_state("listen", "listening… (press ■ when you're done)")
+        self.avatar.set_state("listen")
+        post = lambda f: self.q.put(("call", (f,)))
+        def heard(text):
+            def f():
+                self._listening = False; self.mic_btn.configure(text="🎤")
+                if not text: self.set_state("idle", "I didn't hear anything"); return
+                self.entry.delete("1.0", "end"); self.entry.insert("1.0", text); self.send()
+            post(f)
+        def failed(err):
+            def f():
+                self._listening = False; self.mic_btn.configure(text="🎤"); self.say("error", f"The mic didn't work: {err}")
+                self.set_state("error", "mic problem")
+            post(f)
+        ears.listen(heard, failed)
+
+    def _work(self, text, files=None):
+        for kind, value in assistant.respond(text, confirm=self._confirm_from_worker, attachments=files):
             self.q.put((kind, value))
         self.q.put(("finished", None))
 
@@ -154,11 +252,17 @@ class ChatWindow:
                     self.set_state("think", f"using {value['name']}…"); self._tool_used = True; self.avatar.set_state("work")
                 elif kind == "result":
                     if str(value.get("result", "")).startswith(("Error", "The user said no")): self._failed = True
+                elif kind == "done": self._last_answer = value or ""
                 elif kind == "error": self.say("error", "\n" + value); self.set_state("error", "problem — see the message"); self._failed = True
                 elif kind == "status": self.set_state(*value)
+                elif kind == "call":
+                    for fn in value: fn()
                 elif kind == "confirm": self._ask(*value)
                 elif kind == "job":
                     j = value
+                    if j.kind == "download" and "Downloads" in self.pages:
+                        self._refresh_downloads()
+                        if hasattr(self, "voice_row"): self._paint_voices()
                     if j.status == "done": self.say("system", f"✓ Finished {j.title}: {j.message}"); self.avatar.set_state("happy") if not self.busy else None
                     elif j.status == "failed": self.say("system", f"✗ {j.title} didn't work: {j.message}")
                 elif kind == "mirror" and not self.busy:
@@ -166,6 +270,7 @@ class ChatWindow:
                 elif kind == "finished":
                     self.busy = False; self.send_btn.set_enabled(True); self.stop_btn.set_enabled(False)
                     self._append("\n"); self.avatar.speaking(False)
+                    if value is None and C.get("voice.speak"): self._speak(self._last_answer)
                     if self.dot.state != "error": self.set_state("idle", "ready")
                     if getattr(self, "_tool_used", False) and not getattr(self, "_failed", False): self.avatar.set_state("happy")
         except queue.Empty: pass
@@ -206,7 +311,7 @@ class ChatWindow:
         except Exception as e:
             log.warning("brain didn't start: %s", e)
             self.q.put(("status", ("error", "brain not running"))); self.q.put(("error", f"The brain didn't start: {e}"))
-            self.q.put(("finished", None))
+            self.q.put(("finished", "quiet"))
 
     # ---------------------------------------------------------------- Skills page
     def _skills_page(self, page):
@@ -219,13 +324,95 @@ class ChatWindow:
             T.Label(r, ("⚠ " if t["dangerous"] else "• ") + t["name"], inner=True, width=24, anchor="w").pack(side="left")
             T.Label(r, t["description"], kind="muted", inner=True, wraplength=600, justify="left", anchor="w").pack(side="left", fill="x")
 
+    # ---------------------------------------------------------------- Tidy media page
+    def _tidy_page(self, page):
+        import tidy_page; self.tidy_page = tidy_page.TidyPage(page, self)
+
+    # ---------------------------------------------------------------- Downloads page
+    def _downloads_page(self, page):
+        top = tk.Frame(page); top.pack(fill="x"); self._bg(top)
+        T.Label(top, "Downloads", kind="title").pack(side="left")
+        T.Button(top, "Download all", self._download_all, kind="go").pack(side="right")
+        T.Button(top, "Refresh", self._refresh_downloads).pack(side="right", padx=8)
+        T.Label(page, "Everything that doesn't come with me: brains, a voice, fun skills and apps. Everything downloads in the "
+                "background, one at a time, and you can keep chatting while it does. The brains are a few GB each.",
+                kind="muted", wraplength=860, justify="left").pack(anchor="w", pady=(4, 8))
+        self.dl_note = T.Label(page, "", kind="muted"); self.dl_note.pack(anchor="w")
+        holder = T.Panel(page, pad=0, inner=True); holder.pack(fill="both", expand=True, pady=(6, 0))
+        cv = tk.Canvas(holder, highlightthickness=0, bd=0); self._bg(cv, inner=True)
+        sb = skin.scrollbar(holder, cv.yview); cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y"); cv.pack(side="left", fill="both", expand=True)
+        inner = tk.Frame(cv); self._bg(inner, inner=True); win = cv.create_window(0, 0, window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
+        skin.scroll_area(cv)
+        self.dl_rows, self.dl_jobs, group = {}, {}, None
+        for a in addons.CATALOG:
+            if a.group != group:
+                group = a.group; T.Label(inner, group, kind="title", inner=True).pack(anchor="w", padx=12, pady=(12, 4))
+            r = tk.Frame(inner); r.pack(fill="x", padx=12, pady=3); self._bg(r, inner=True)
+            btn = T.Button(r, "Download", lambda a=a: self._download(a), width=10); btn.pack(side="right")
+            state = T.Label(r, "", kind="muted", inner=True, width=13, anchor="e"); state.pack(side="right", padx=8)
+            T.Label(r, a.name, inner=True, width=24, anchor="w").pack(side="left")
+            T.Label(r, f"{a.about}  ({a.size})" if a.size != "—" else a.about, kind="muted", inner=True, wraplength=330,
+                    justify="left", anchor="w").pack(side="left", fill="x")
+            self.dl_rows[a.id] = (state, btn)
+        self.root.after(400, self._refresh_downloads)
+
+    def _download(self, a):
+        st = addons.status(a)
+        if st == "installed":
+            if a.kind in ("pack", "file"): addons.remove(a); self._refresh_downloads()
+            return
+        self.dl_jobs[a.id] = addons.submit(a); self._refresh_downloads()
+
+    def _download_all(self):
+        for j in addons.install_all():
+            a = next((x for x in addons.CATALOG if j.title == f"Download {x.name}"), None)
+            if a: self.dl_jobs[a.id] = j
+        self._refresh_downloads()
+
+    def _refresh_downloads(self):
+        """status of every row; while something is downloading, this runs every second"""
+        def work():
+            states = {a.id: addons.status(a) for a in addons.CATALOG}
+            self.root.after(0, lambda: self._paint_downloads(states))
+        threading.Thread(target=work, name="downloads status", daemon=True).start()
+
+    def _paint_downloads(self, states):
+        busy, have = False, 0
+        for a in addons.CATALOG:
+            state, btn = self.dl_rows[a.id]; j = self.dl_jobs.get(a.id); st = states.get(a.id, "missing")
+            if j and j.status in ("waiting", "running"):
+                busy = True; btn.set_enabled(False); btn.configure(text="…")
+                state.configure(text="waiting" if j.status == "waiting" else f"{j.percent:.0f}%" if j.percent else "working…")
+                continue
+            if j and j.status == "failed": state.configure(text="✗ didn't work"); btn.configure(text="Try again"); btn.set_enabled(True); continue
+            if st == "installed":
+                have += 1; state.configure(text="✓ installed" if a.kind != "pack" else "✓ on")
+                btn.configure(text="Turn off" if a.kind == "pack" else "Remove" if a.kind == "file" else "✓")
+                btn.set_enabled(a.kind in ("pack", "file"))
+            else:
+                state.configure(text={"needs Ollama": "needs Ollama", "unknown": "start Ollama to check"}.get(st, ""))
+                btn.configure(text="Turn on" if a.kind == "pack" else "Download"); btn.set_enabled(True)
+        fails = [j for j in self.dl_jobs.values() if j.status == "failed"]
+        self.dl_note.configure(text=f"{have} of {len(addons.CATALOG)} ready." + (" Downloading…" if busy else "")
+                               + (f"  Last problem: {fails[-1].title}: {fails[-1].message[:160]}" if fails else ""))
+        if busy: self.root.after(1000, self._refresh_downloads)
+
     # ---------------------------------------------------------------- Settings page
     def _settings_page(self, page):
         T.Label(page, "Settings", kind="title").pack(anchor="w")
-        box = T.Panel(page, inner=True); box.pack(fill="x", pady=(10, 0))
+        holder = T.Panel(page, pad=0, inner=True); holder.pack(fill="both", expand=True, pady=(10, 0))   # scrolls: it's a long page
+        cv = tk.Canvas(holder, highlightthickness=0, bd=0); self._bg(cv, inner=True)
+        sb = skin.scrollbar(holder, cv.yview); cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y"); cv.pack(side="left", fill="both", expand=True)
+        box = tk.Frame(cv); self._bg(box, inner=True); win = cv.create_window(0, 0, window=box, anchor="nw")
+        box.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width)); skin.scroll_area(cv)
         def row(label):
-            r = tk.Frame(box); r.pack(fill="x", pady=5); self._bg(r, inner=True)
-            T.Label(r, label, inner=True, width=22, anchor="w").pack(side="left"); return r
+            r = tk.Frame(box); r.pack(fill="x", pady=5, padx=12); self._bg(r, inner=True)
+            T.Label(r, label, inner=True, width=20, anchor="w").pack(side="left"); return r
         r = row("Brain")
         self.engine_var = tk.StringVar(value=C.get("brain.engine"))
         for key, text in (("ollama", "On this PC"), ("llama", "llama-server"), ("openai", "OpenAI-compatible"),
@@ -235,27 +422,49 @@ class ChatWindow:
         r = row("Model")
         self.model_var = tk.StringVar(value=C.get("brain.model"))
         e = tk.Entry(r, textvariable=self.model_var, width=30); T.style_text(e); e.pack(side="left", padx=(0, 8))
-        for m in ("llama3.2:3b", "qwen3:4b", "qwen3:8b"):
+        for m in ("qwen3:4b", "qwen3:8b", "qwen3:14b"):
             T.Button(r, m, lambda m=m: self.model_var.set(m), kind="tab").pack(side="left", padx=(0, 6))
+
+        r = row("Claude (cloud brain)")
+        self.claude_var = tk.StringVar(value=C.env("ANTHROPIC_API_KEY"))
+        e = tk.Entry(r, textvariable=self.claude_var, width=16, show="•"); T.style_text(e); e.pack(side="left", padx=(0, 8))
+        self.cloud_var = tk.StringVar(value=C.get("brain.cloud_model") or "claude-sonnet-5-5"); self._cloud_btns = {}
+        for m, label in (("claude-haiku-5-5", "Haiku"), ("claude-sonnet-5-5", "Sonnet"), ("claude-opus-5-5", "Opus")):
+            b = T.Button(r, label, lambda m=m: self._pick_cloud(m), kind="tab"); b.pack(side="left", padx=(0, 6))
+            b.set_active(m == self.cloud_var.get()); self._cloud_btns[m] = b
+        r = row("")
+        T.Label(r, "Optional: an API key from console.anthropic.com (pay per use) makes her as smart as Claude, pictures included. "
+                   "Pick Claude under Brain to use it. Haiku is cheapest, Sonnet best value, Opus smartest. Your files stay on "
+                   "this PC; what you say goes to Anthropic. Model: qwen3:8b is smarter than 4b, 14b smartest but slow.",
+                kind="muted", inner=True, wraplength=640, justify="left").pack(side="left")
         r = row("Your name")
         self.user_var = tk.StringVar(value=C.get("user_name"))
         e = tk.Entry(r, textvariable=self.user_var, width=20); T.style_text(e); e.pack(side="left")
-        r = row("Folders she can use")
+        r = row("Your files")
+        self.all_var = tk.BooleanVar(value=(C.get("tools.access") or "everything") == "everything")
+        T.Toggle(r, self.all_var, command=self._toggle_all, inner=True).pack(side="left")
+        T.Label(r, " use all my drives and folders (not Windows' system folders)", kind="muted", inner=True).pack(side="left")
+        r = row("Only these folders"); self.folders_row = r
         self.folders_var = tk.StringVar(value="; ".join(C.get("tools.allowed_folders", [])))
-        e = tk.Entry(r, textvariable=self.folders_var, width=52); T.style_text(e); e.pack(side="left", padx=(0, 8))
+        e = tk.Entry(r, textvariable=self.folders_var, width=40); T.style_text(e); e.pack(side="left", padx=(0, 8))
         T.Button(r, "Add folder…", self._add_folder).pack(side="left")
+        self._toggle_all(save=False)
         r = row("Media library")
         self.library_var = tk.StringVar(value=C.get("media.library"))
-        e = tk.Entry(r, textvariable=self.library_var, width=52); T.style_text(e); e.pack(side="left", padx=(0, 8))
-        T.Label(r, "where sorted movies/shows go (empty: same folder)", kind="muted", inner=True).pack(side="left")
+        e = tk.Entry(r, textvariable=self.library_var, width=40); T.style_text(e); e.pack(side="left", padx=(0, 8))
+
         r = row("Movie lookup key")
         self.tmdb_var = tk.StringVar(value=C.env("TMDB_API_KEY"))
-        e = tk.Entry(r, textvariable=self.tmdb_var, width=52, show="•"); T.style_text(e); e.pack(side="left", padx=(0, 8))
-        T.Label(r, "free TMDB key: movie genres + collections", kind="muted", inner=True).pack(side="left")
+        e = tk.Entry(r, textvariable=self.tmdb_var, width=40, show="•"); T.style_text(e); e.pack(side="left", padx=(0, 8))
+
         r = row("Always on top")
         self.top_var = tk.BooleanVar(value=bool(C.get("ui.always_on_top")))
         T.Toggle(r, self.top_var, command=lambda: (C.set("ui.always_on_top", self.top_var.get()),
                                                     self.root.attributes("-topmost", self.top_var.get())), inner=True).pack(side="left")
+        r = row("✕ button")
+        self.tray_var = tk.BooleanVar(value=bool(C.get("ui.close_to_tray")))
+        T.Toggle(r, self.tray_var, command=lambda: C.set("ui.close_to_tray", self.tray_var.get()), inner=True).pack(side="left")
+        T.Label(r, "  keep her running by the clock (off: ✕ closes her completely)", kind="muted", inner=True).pack(side="left")
         r = row(f"Show {self.name}")
         self.avatar_var = tk.BooleanVar(value=bool(C.get("avatar.show", True)))
         T.Toggle(r, self.avatar_var, command=self._toggle_avatar, inner=True).pack(side="left")
@@ -263,7 +472,13 @@ class ChatWindow:
         for key, text in (("auto", "Auto"), ("close", "Close-up"), ("full", "Full body")):
             b = T.Button(r, text, lambda k=key: self._pick_view(k), kind="tab"); b.pack(side="left", padx=(8 if key == "auto" else 0, 6))
             b.set_active((C.get("avatar.view") or "auto") == key); self._view_btns[key] = b
-        T.Label(r, " (colours: phone app > Settings)", kind="muted", inner=True).pack(side="left")
+        T.Button(r, "Change her look…", self._open_creator, kind="go").pack(side="left", padx=(4, 0))
+        r = row("Her voice")
+        self.speak_var = tk.BooleanVar(value=bool(C.get("voice.speak")))
+        T.Toggle(r, self.speak_var, command=self._toggle_speak, inner=True).pack(side="left")
+        T.Label(r, " read answers out loud", kind="muted", inner=True).pack(side="left", padx=(0, 10))
+        self.voice_row = r; self._voice_btns = {}
+        self._paint_voices()
         r = row("Step-by-step thinking")
         self.think_var = tk.BooleanVar(value=bool(C.get("brain.thinking")))
         T.Toggle(r, self.think_var, command=lambda: C.set("brain.thinking", self.think_var.get()), inner=True).pack(side="left")
@@ -277,11 +492,32 @@ class ChatWindow:
         self.auto_var = tk.BooleanVar(value=bool(C.get("updates.auto_check", True)))
         T.Toggle(r, self.auto_var, command=lambda: C.set("updates.auto_check", self.auto_var.get()), inner=True).pack(side="left")
         T.Label(r, " check daily", kind="muted", inner=True).pack(side="left")
+        r = row("GitHub")
+        self.gh_var = tk.StringVar(value=C.env("GITHUB_TOKEN"))
+        e = tk.Entry(r, textvariable=self.gh_var, width=16, show="•"); T.style_text(e); e.pack(side="left", padx=(0, 8))
+        self.publish_btn = T.Button(r, "Publish this version", self._publish, kind="go"); self.publish_btn.pack(side="left", padx=(0, 6))
+        T.Button(r, "Check GitHub", self._github_status).pack(side="left")
+        r = row("")
+        T.Label(r, "Paste a GitHub token (github.com > Settings > Developer settings > Fine-grained tokens: only the AI-Assistant repo, "
+                   "Contents: Read and write) and press Publish. It's kept on this PC only. Without a token, Git's own sign-in window is used.",
+                kind="muted", inner=True, wraplength=640, justify="left").pack(side="left")
         bar = tk.Frame(page); bar.pack(fill="x", pady=12); self._bg(bar)
         T.Button(bar, "Save", self._save_settings, kind="go").pack(side="left")
         T.Button(bar, "Test the brain", self._test_brain).pack(side="left", padx=8)
         T.Button(bar, "Open settings file", lambda: _open(C.SETTINGS_FILE)).pack(side="left")
         self.settings_msg = T.Label(page, "", kind="muted", wraplength=860, justify="left"); self.settings_msg.pack(anchor="w")
+
+    def _pick_cloud(self, m):
+        self.cloud_var.set(m); C.set("brain.cloud_model", m)
+        for k, b in self._cloud_btns.items(): b.set_active(k == m)
+
+    def _toggle_all(self, save=True):
+        on = self.all_var.get()
+        if save: C.set("tools.access", "everything" if on else "listed")
+        for w in self.folders_row.winfo_children():
+            try: w.configure(state="disabled" if on else "normal")
+            except tk.TclError: pass
+            if hasattr(w, "set_enabled"): w.set_enabled(not on)
 
     def _add_folder(self):
         from tkinter import filedialog
@@ -290,6 +526,33 @@ class ChatWindow:
             have = [f.strip() for f in self.folders_var.get().split(";") if f.strip()]
             if os.path.normpath(d) not in have: have.append(os.path.normpath(d))
             self.folders_var.set("; ".join(have))
+
+    def _open_creator(self):
+        """Change her look: a page of this window (Settings > Change her look…)"""
+        self.show_page("Look")
+
+    def _toggle_speak(self):
+        import voice
+        on = self.speak_var.get(); C.set("voice.speak", on)
+        if on and not voice.ready():
+            self.settings_msg.configure(text="To hear her, get \"Her voice on the PC\" and a voice in the Downloads tab.")
+        elif on: self._speak(f"Hi {C.get('user_name', '')}, this is my voice.")
+
+    def _paint_voices(self):
+        import addons
+        for b in self._voice_btns.values(): b.destroy()
+        self._voice_btns = {}
+        for name in addons.voices():
+            label = name.split("-")[1].replace("_", " ").title() if "-" in name else name
+            b = T.Button(self.voice_row, label, lambda n=name: self._pick_voice(n), kind="tab"); b.pack(side="left", padx=(0, 6))
+            b.set_active((C.get("voice.name") or "") == name); self._voice_btns[name] = b
+        if not self._voice_btns: T_ = T.Label(self.voice_row, "(no voices yet: Downloads tab)", kind="muted", inner=True); T_.pack(side="left"); self._voice_btns["_"] = T_
+
+    def _pick_voice(self, name):
+        C.set("voice.name", name)
+        for k, b in self._voice_btns.items():
+            if hasattr(b, "set_active"): b.set_active(k == name)
+        self._speak("Hi, this is how I sound now.")
 
     def _pick_view(self, key):
         C.set("avatar.view", key)
@@ -312,9 +575,30 @@ class ChatWindow:
                 if info["newer"]:
                     text = f"Version {info['latest']} is out (you have {info['current']}). Press Update now, or ask me to update myself."
                     self.settings_msg.configure(text=text); self.say("system", text + ("\n" + info["notes"][:600] if info["notes"] else ""))
-                elif not quiet: self.settings_msg.configure(text=f"Up to date: version {info['current']}.")
+                elif not quiet:
+                    self.settings_msg.configure(text=updater.words(info))
+                    if info.get("ahead"): self.say("system", updater.words(info))
             self.root.after(0, show)
         threading.Thread(target=work, name="update check", daemon=True).start()
+
+    def _publish(self):
+        """publish this copy to GitHub (in the background), so updates, the phone and other PCs get it"""
+        import publisher
+        if self.gh_var.get().strip() != C.env("GITHUB_TOKEN"): C.set_env("GITHUB_TOKEN", self.gh_var.get().strip())
+        self.publish_btn.set_enabled(False); self.settings_msg.configure(text="Publishing to GitHub…")
+        def work():
+            try: msg = publisher.publish(say=lambda t: self.q.put(("call", (lambda: self.settings_msg.configure(text=t),))))
+            except publisher.PublishError as e: msg = f"Publishing didn't work: {e}"
+            except Exception as e: log.exception("publish"); msg = f"Publishing didn't work: {e}"
+            def done(): self.publish_btn.set_enabled(True); self.settings_msg.configure(text=msg[:300]); self.say("system", msg)
+            self.q.put(("call", (done,)))
+        threading.Thread(target=work, name="publish", daemon=True).start()
+
+    def _github_status(self):
+        import publisher
+        def work():
+            msg = publisher.status(); self.q.put(("call", (lambda: (self.say("system", msg), self.settings_msg.configure(text=msg.splitlines()[-1][:200])),)))
+        threading.Thread(target=work, name="github status", daemon=True).start()
 
     def _install_update(self):
         if self.busy: return
@@ -344,6 +628,8 @@ class ChatWindow:
         C.set("tools.allowed_folders", [f.strip() for f in self.folders_var.get().split(";") if f.strip()])
         C.set("media.library", self.library_var.get().strip())
         if self.tmdb_var.get().strip() != C.env("TMDB_API_KEY"): C.set_env("TMDB_API_KEY", self.tmdb_var.get().strip())
+        if self.gh_var.get().strip() != C.env("GITHUB_TOKEN"): C.set_env("GITHUB_TOKEN", self.gh_var.get().strip())
+        if self.claude_var.get().strip() != C.env("ANTHROPIC_API_KEY"): C.set_env("ANTHROPIC_API_KEY", self.claude_var.get().strip())
         self.brain_label.configure(text="brain: " + brain.describe()); self.settings_msg.configure(text="Saved.")
 
     def _test_brain(self):
@@ -487,12 +773,18 @@ class ChatWindow:
     def show(self): self.root.deiconify(); self.root.lift(); self.root.focus_force(); self.entry.focus_set(); self.visible = True
     def hide(self): self.root.withdraw(); self.visible = False
     def toggle(self): self.hide() if self.visible else self.show()
-    def close_to_tray(self): self.hide() if self.tray else self.quit()
+    def close_to_tray(self):
+        """✕: quit (unless Settings say to keep her by the clock and the tray icon is there to bring her back)"""
+        if self.tray and C.get("ui.close_to_tray"): self.hide()
+        else: self.quit()
     def quit(self):
-        try:
-            if self.tray: self.tray.stop()
-        except Exception: pass
-        self.root.destroy()
+        """close everything: tray icon, phone access, voice, the window; then make sure nothing is left running"""
+        log.info("quitting")
+        for step in (lambda: self.tray and self.tray.stop(), phone_server.stop, lambda: __import__("voice").stop()):
+            try: step()
+            except Exception: pass
+        try: self.root.destroy()
+        except tk.TclError: pass
 
 def _open(path):
     import sys, subprocess
@@ -500,4 +792,17 @@ def _open(path):
     else: subprocess.Popen(["xdg-open", path])
 
 def run():
-    root = tk.Tk(); ChatWindow(root); root.mainloop()
+    import instance
+    root = tk.Tk(); w = ChatWindow(root)
+    log = logging.getLogger("scarlett.window")
+    root.report_callback_exception = lambda *exc: log.error("window error", exc_info=exc)   # errors go to the log, not nowhere
+    def heartbeat():
+        instance.beat[0] = time.time()
+        if instance.show_wanted.is_set(): instance.show_wanted.clear(); w.show()
+        if instance.quit_wanted.is_set(): w.quit(); return
+        root.after(1000, heartbeat)
+    heartbeat(); instance.watchdog()
+    try: root.mainloop()
+    finally:
+        T.release_fonts(); logging.shutdown()
+        os._exit(0)                                     # nothing may keep running in the background after she's closed

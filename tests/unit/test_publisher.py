@@ -60,3 +60,24 @@ def test_a_failed_push_leaves_no_tag_behind(github, monkeypatch):
 def test_release_notes_come_from_the_changelog():
     v = updater.current_version()
     assert publisher.release_notes(v)                        # the current version has a CHANGELOG section
+
+def test_a_copy_that_fell_behind_still_publishes(github):
+    """what happened on Steve's PC: his copy was behind GitHub and had a leftover commit, so GitHub refused the code"""
+    remote, app, tmp = github
+    clone = tmp / "clone"; sh("clone", "-q", str(remote), str(clone))
+    (clone / "leftover.txt").write_text("old attempt"); sh("add", "-A", cwd=clone); sh("commit", "-q", "-m", "old local publish", cwd=clone)
+    other = tmp / "other"; sh("clone", "-q", str(remote), str(other))                     # meanwhile GitHub moved on
+    (other / "NEWS.md").write_text("x"); sh("add", "-A", cwd=other); sh("commit", "-q", "-m", "on github", cwd=other); sh("push", "-q", "origin", "main", cwd=other)
+    (clone / "junk.tmp").write_text("not committed")
+    assert "Published Scarlett 7.0.0" in publisher.publish(src=str(app))
+    assert sh("--git-dir", str(remote), "show", "main:VERSION").strip() == "7.0.0" and "leftover.txt" not in files_on(remote)
+
+def test_a_half_finished_tag_on_github_is_replaced(github):
+    """the v0.8.0 case: the tag reached GitHub but the code didn't"""
+    remote, app, tmp = github
+    stray = tmp / "stray"; sh("clone", "-q", str(remote), str(stray))
+    (stray / "x.txt").write_text("x"); sh("add", "-A", cwd=stray); sh("commit", "-q", "-m", "never reached main", cwd=stray)
+    sh("tag", "-a", "v7.0.0", "-m", "stray", cwd=stray); sh("push", "-q", "origin", "v7.0.0", cwd=stray)
+    assert "Published Scarlett 7.0.0" in publisher.publish(src=str(app))
+    tagged = sh("--git-dir", str(remote), "rev-list", "-n", "1", "v7.0.0").strip()
+    assert tagged == sh("--git-dir", str(remote), "rev-parse", "main").strip()                  # the tag now points at the real code

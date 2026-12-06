@@ -16,18 +16,44 @@ THEME_FILE = os.path.join(os.path.dirname(HERE), "config", "theme.json")
 
 def f(size, *extra): return (FAMILY, max(6, int(round(size * SCALE))), "bold", *extra)    # every font is bold
 
+_loaded_fonts = []
+
+def release_fonts():
+    """let go of the loaded fonts (on quit) and delete their temp copies"""
+    if sys.platform != "win32": return
+    import ctypes
+    for q in _loaded_fonts:
+        try: ctypes.windll.gdi32.RemoveFontResourceExW(q, 0x10, 0); os.remove(q)
+        except Exception: pass
+    _loaded_fonts.clear()
+
+def _tidy_old_font_copies(base):
+    """remove copies left by earlier runs (each run uses its own folder, named after its process number)"""
+    import shutil
+    try:
+        for d in os.listdir(base):
+            if d != str(os.getpid()): shutil.rmtree(os.path.join(base, d), ignore_errors=True)   # files still in use just stay
+    except OSError: pass
+
 def init_fonts(root, scale=1.0):
     """load the bundled Courier Prime for this app only (Windows), else fall back to Courier New / a mono font"""
     global FAMILY, SCALE
     import tkinter.font as tkf
     SCALE = scale
     if sys.platform == "win32":
+        # Windows locks a font file while it's loaded, so load a copy from the temp folder: the real files in ui/fonts
+        # can then be replaced at any time (updates, unzipping a new version over the folder, adding fonts)
+        import tempfile, shutil
+        tmp = os.path.join(tempfile.gettempdir(), "scarlett-fonts", str(os.getpid()))
         for name in ("CourierPrime-Bold.ttf", "CourierPrime-Regular.ttf"):
             p = os.path.join(HERE, "fonts", name)
             if os.path.exists(p):
                 try:
-                    import ctypes; ctypes.windll.gdi32.AddFontResourceExW(p, 0x10, 0)          # FR_PRIVATE: only this app sees it
+                    os.makedirs(tmp, exist_ok=True); q = os.path.join(tmp, name); shutil.copy2(p, q)
+                    import ctypes; ctypes.windll.gdi32.AddFontResourceExW(q, 0x10, 0)          # FR_PRIVATE: only this app sees it
+                    _loaded_fonts.append(q)
                 except Exception: pass
+        _tidy_old_font_copies(os.path.dirname(tmp))
     fams = set(tkf.families(root))
     for name in ("Courier Prime", "Courier New", "DejaVu Sans Mono", "Liberation Mono"):
         if name in fams: FAMILY = name; break
@@ -96,10 +122,14 @@ class Label(tk.Label):
         self.configure(bg=PALETTE["panel2" if self.inner else "panel"], fg=PALETTE[fg])
 
 class Button(tk.Label):
-    """flat button. kind: button (blue) | go (green) | danger (red) | tab. Green outline when it has focus."""
+    """button. kind: button (blue) | go (green) | danger (red) | tab. Drawn from the glowing bar picture (ui/assets/button.png,
+    see skin.py) when Pillow is there, otherwise a flat coloured one. Green outline when it has focus."""
     def __init__(self, master, text, command=None, kind="button", width=None, **kw):
-        super().__init__(master, text=text, font=f(11), padx=14, pady=6, cursor="hand2", bd=0, highlightthickness=2,
-                         takefocus=1, **({"width": width} if width else {}), **kw)
+        import skin
+        self.skinned = skin.ok()
+        self.chars = width                                     # width in letters (the picture version works it out in pixels)
+        super().__init__(master, text=text, font=f(11), padx=14, pady=6, cursor="hand2", bd=0, highlightthickness=0 if self.skinned else 2,
+                         takefocus=1, **({"width": width} if width and not self.skinned else {}), **kw)
         self.command, self.kind, self.hover, self.active, self.enabled = command, kind, False, False, True
         self.bind("<Enter>", lambda e: self._set(hover=True)); self.bind("<Leave>", lambda e: self._set(hover=False))
         self.bind("<Button-1>", self._click); self.bind("<Return>", self._click); self.bind("<space>", self._click)
@@ -111,14 +141,33 @@ class Button(tk.Label):
         self._style()
     def set_enabled(self, on): self._set(enabled=on); self.configure(cursor="hand2" if on else "arrow")
     def set_active(self, on): self._set(active=on)
+    def configure(self, cnf=None, **kw):
+        out = super().configure(cnf, **kw)
+        if "text" in kw and getattr(self, "skinned", False) and hasattr(self, "kind"): self._style()     # resize the picture to the new words
+        return out
+    config = configure
     def _style(self):
+        if self.skinned: return self._style_picture()
         base = {"go": "go", "danger": "danger", "tab": "tab"}.get(self.kind, "button")
         hi = {"go": "go_hi", "danger": "danger_hi"}.get(self.kind, "button_hi")
         if self.kind == "tab" and self.active: bg = PALETTE["tab_active"]
         else: bg = PALETTE[hi if self.hover and self.enabled else base]
         if not self.enabled: bg = "#3a3f4e"
         ring = PALETTE["border"] if (self.active or self.hover) else self.master.cget("bg")
-        self.configure(bg=bg, fg="#ffffff" if self.enabled else "#8b90a0", highlightbackground=ring, highlightcolor=PALETTE["border"])
+        super().configure(bg=bg, fg="#ffffff" if self.enabled else "#8b90a0", highlightbackground=ring, highlightcolor=PALETTE["border"])
+    def _style_picture(self):
+        import skin, tkinter.font as tkfont
+        font = tkfont.Font(font=self.cget("font")); text = self.cget("text")
+        w = max(font.measure(text), font.measure("0") * (self.chars or 0)) + (26 if self.kind == "tab" else 32)
+        h = font.metrics("linespace") + 18
+        colour = {"go": "go", "danger": "danger"}.get(self.kind, "button")
+        mood = ["off"] if not self.enabled else (["hover"] if self.hover else []) + (["dim"] if self.kind == "tab" and not self.active else [])
+        img = skin.button_image(tuple([colour] + mood), w, h)
+        try: bg = self.master.cget("bg")
+        except tk.TclError: bg = PALETTE["panel"]
+        fg = "#8b90a0" if not self.enabled else (PALETTE["title"] if self.kind == "tab" and self.active else "#ffffff")
+        super().configure(image=img, compound="center", width=w, height=h, padx=0, pady=0, bg=bg, fg=fg,
+                          activebackground=bg); self._img = img
 
 class Dot(tk.Canvas):
     """a status dot: idle (grey), listen (green), think (yellow), speak (blue), error (red)"""

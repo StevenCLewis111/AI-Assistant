@@ -1,6 +1,7 @@
 """Skills: registration, the ask-first rule, errors as text, and file skills staying inside the allowed folders."""
 import os
-import router
+import pytest
+import config as C, router
 from tools import safe_paths, files, scripts
 
 router.load_all()
@@ -49,3 +50,34 @@ def test_file_skills(isolated):
 
 def test_scripts_folder_lists_the_example():
     assert "hello" in scripts.available()
+
+def test_everything_is_the_default_except_system_folders(isolated, tmp_path):
+    from tools.safe_paths import resolve, NotAllowed, system_folder
+    C.set("tools.access", "everything")
+    other = tmp_path / "F drive" / "Cartoons"; other.mkdir(parents=True)
+    assert resolve(str(other)) == os.path.realpath(str(other))                     # any drive, nothing to add
+    for bad in (r"C:\Windows\System32", r"C:\Program Files\Thing", r"D:\ProgramData", r"C:\$Recycle.Bin"):
+        assert system_folder(bad)
+        with pytest.raises(NotAllowed): resolve(bad)
+    assert not system_folder(r"F:\Videos\Family Series\Cartoons") and not system_folder(r"C:\Users\steve\Videos")
+    assert "the_powerpuff" not in router.run("list_folder", {"folder": str(other)})        # no question, no refusal
+
+def test_open_app_understands_everyday_names(monkeypatch):
+    from tools import apps
+    opened = []; monkeypatch.setattr(apps, "_open", opened.append)
+    monkeypatch.setattr(apps, "start_menu_apps", lambda: {"steam": "S.lnk", "google chrome": "C.lnk"})
+    monkeypatch.setattr(apps, "store_apps", lambda: {"spotify": "SpotifyAB.SpotifyMusic_x!Spotify"})
+    for asked, want in (("my file explorer", "explorer.exe"), ("the calculator app", "calc.exe"), ("chrome", "C.lnk"),
+                        ("Spotify please", "shell:AppsFolder\\SpotifyAB.SpotifyMusic_x!Spotify"), ("wifi settings", "ms-settings:network-wifi")):
+        apps.open_app(asked); assert opened[-1] == want, asked
+    assert "couldn't find" in apps.open_app("photoshop")
+
+def test_notes_and_files_never_overwrite(isolated, monkeypatch):
+    from tools import files
+    monkeypatch.setattr(files, "NOTES", str(isolated / "Documents" / "Scarlett Notes"))
+    a = router.run("save_note", {"text": "milk\neggs", "title": "Shopping: list?"}); b = router.run("save_note", {"text": "bread", "title": "Shopping: list?"})
+    assert a.endswith("Shopping list.txt") and b.endswith("Shopping list (2).txt")
+    f = str(isolated / "Documents" / "todo.txt")
+    router.run("write_text_file", {"path": f, "text": "one"}); router.run("write_text_file", {"path": f, "text": "two", "append": "yes"})
+    assert open(f).read() == "one\ntwo"
+    assert router.run("write_text_file", {"path": f, "text": "new"}).endswith("todo (2).txt") and open(f).read() == "one\ntwo"

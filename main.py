@@ -61,7 +61,9 @@ def main(argv=None):
     if args.check: sys.exit(0 if check() else 1)
     if args.cli:
         import cli; cli.run(); return
-    single_copy()
+    import instance
+    instance.claim(wait=bool(os.environ.pop("SCARLETT_RESTART", "")))       # after an update, wait for the old copy to close
+    instance.crash_log()
     if C.get("phone.enabled") or args.serve:
         import phone_server
         try: log.info("phone access at %s", phone_server.start() or "(Tailscale address not set up yet)")
@@ -75,6 +77,9 @@ def main(argv=None):
         try:
             while True: time.sleep(3600)
         except KeyboardInterrupt: return
+    if os.name == "nt":                                   # her own taskbar button and icon (not Python's)
+        try: import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StevenCLewis.Scarlett")
+        except Exception: pass
     import chat_window; chat_window.run()
 
 def publish_now():
@@ -93,7 +98,7 @@ def selftest():
     """after an update: does every part of the new version load?"""
     import importlib, router
     bad = list(router.FAILED)
-    for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater", "avatar_model", "publisher"):
+    for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater", "publisher"):
         try: importlib.import_module(mod)
         except Exception as e: bad.append(f"{mod}: {e}")
     try:
@@ -104,17 +109,6 @@ def selftest():
     if len(router.TOOLS) < 10: bad.append(f"only {len(router.TOOLS)} skills loaded")
     print("SELFTEST", "FAILED: " + "; ".join(bad) if bad else f"OK ({len(router.TOOLS)} skills)")
     return 1 if bad else 0
-
-def single_copy():
-    """only one window at a time: a second start just exits (the first is in the tray; press the hotkey)"""
-    import socket
-    s = socket.socket()
-    import time
-    tries = 40 if os.environ.pop("SCARLETT_RESTART", "") else 1          # after an update, wait for the old copy to close
-    for i in range(tries):
-        try: s.bind(("127.0.0.1", 47821)); s.listen(1); globals()["_single"] = s; return
-        except OSError: time.sleep(0.5)
-    print("The assistant is already running (look in the tray, or press the hotkey)."); sys.exit(0)
 
 if __name__ == "__main__":
     main()

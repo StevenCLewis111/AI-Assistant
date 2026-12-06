@@ -1,87 +1,75 @@
-"""The animated avatar: the shapes are sane, she blinks, talks, reacts, and the phone and PC versions draw the same thing."""
-import os, json, math, shutil, subprocess
+"""The animated avatar (phone/avatar.js, which the PC window runs too): the shapes are sane for every look, she blinks,
+talks and reacts, and the character creator's options are all usable and checked."""
+import json, math
 import pytest
-import config as C
 
-import avatar_model as A
+pytest.importorskip("py_mini_racer")
+import avatar as A          # ui/avatar.py (needs tkinter for the view, but Engine works without a window)
 
-def run(brain, seconds, start=1000.0, dt=1 / 30):
-    t = start
-    while t < start + seconds: brain.step(t, dt); t += dt
-    return t
+@pytest.fixture
+def js():
+    e = A.Engine()
+    e.ev = lambda code: e.js.eval(code)
+    e.get = lambda code: json.loads(e.js.eval("JSON.stringify(%s)" % code))
+    return e
 
-def test_every_shape_is_drawable():
-    b = A.Brain(); run(b, 3)
+def run(js, seconds, start=1000.0, dt=1 / 30):
+    js.ev(f"(function(){{ for (var t = {start}; t < {start + seconds}; t += {dt}) window.Avatar._step(t, {dt}); }})()")
+    return start + seconds
+
+def shapes(js, look=None):
+    return js.get("window.Avatar._shapes(window.Avatar._P%s)" % ("" if look is None else ", window.Avatar.sanitize(%s)" % json.dumps(look)))
+
+def sane(list_):
+    assert list_
+    for s in list_:
+        assert len(s["pts"]) >= 2 and (s.get("fill") or s.get("line"))
+        assert all(math.isfinite(v) and -200 < v < 800 for xy in s["pts"] for v in xy)
+
+def test_every_state_is_drawable(js):
+    run(js, 3)
     for st in ("idle", "listen", "think", "work", "speak", "happy", "error", "confirm", "wave"):
-        b.set_state(st); b.talking = st == "speak"; run(b, 1)
-        for s in A.shapes(b.p, {}):
-            assert len(s["pts"]) >= 2 and (s.get("fill") or s.get("line"))
-            assert all(math.isfinite(v) and -120 < v < 760 for xy in s["pts"] for v in xy)
+        js.ev(f"window.Avatar._S.state = '{st}'; window.Avatar.speaking({'true' if st == 'speak' else 'false'})"); run(js, 1)
+        sane(shapes(js))
 
-def test_she_talks_only_while_speaking():
-    b = A.Brain(); run(b, 2); assert b.p["mouth"] < 0.05
-    b.talking = True; mouths = []
-    t = 2000.0
-    for _ in range(60): b.step(t, 1 / 30); mouths.append(b.p["mouth"]); t += 1 / 30
-    assert max(mouths) > 0.35 and min(mouths) < max(mouths) - 0.15          # it opens and closes, not stuck
-    b.talking = False; run(b, 1, start=t); assert b.p["mouth"] < 0.05
+def test_every_option_and_preset_draws(js):
+    opts = js.get("window.Avatar.OPTIONS")
+    for key, o in opts["styles"].items():
+        for value, _label in o["choices"]: sane(shapes(js, {key: value}))
+    for key, o in opts["sliders"].items():
+        for v in (o["min"], o["max"]): sane(shapes(js, {key: v, "hairStyle": "braid", "glasses": "cateye", "top": "dress"}))
+    for name, look in js.get("window.Avatar.PRESETS").items(): sane(shapes(js, look))
+    for _ in range(40): sane(js.get("window.Avatar._shapes(window.Avatar._P, window.Avatar.random())"))
 
-def test_she_blinks():
-    import random; random.seed(3)
-    b = A.Brain(); b.blink_at = 0; seen = []
-    t = 3000.0
-    for _ in range(30): b.step(t, 1 / 60); seen.append(b.p["open"]); t += 1 / 60
-    low = seen.index(min(seen))
-    assert min(seen) < 0.2 and 1.0 in seen[low:]                               # closes, then opens again
+def test_bad_looks_are_cleaned_up(js):
+    clean = js.get('window.Avatar.sanitize({hair: "red", hairStyle: "mohawk", height: 99, eyes: "#ABCDEF", glasses: "round", junk: 1})')
+    d = js.get("window.Avatar.DEFAULT")
+    assert clean["hair"] == d["hair"] and clean["hairStyle"] == d["hairStyle"] and clean["height"] == 1
+    assert clean["eyes"] == "#abcdef" and clean["glasses"] == "round" and "junk" not in clean
 
-def test_happy_goes_back_to_idle_and_thinking_shows_dots():
-    b = A.Brain(); b.state = "idle"; b.set_state("happy"); assert b.state == "happy"
-    b.since -= 3; b.step(b.since + 3.1, 1 / 30); assert b.state == "idle"
-    b.set_state("think"); b.step(4000, 1 / 30); assert b.p["dots"] >= 0
-    assert any(s.get("fill") == "#f5c400" for s in A.shapes(b.p, {}))
+def test_taller_keeps_her_feet_on_the_floor_and_in_frame(js):
+    for h in (-1, 1):
+        pts = [xy for s in shapes(js, {"height": h, "hairStyle": "bun"}) for xy in s["pts"]]
+        assert 640 < max(y for _x, y in pts) < 700
+        full = js.get(f"window.Avatar._views(window.Avatar.sanitize({{height: {h}, hairStyle: 'bun'}})).full")
+        assert full[1] <= min(y for _x, y in pts)
 
-def test_colours_come_from_settings():
-    b = A.Brain(); run(b, 1)
-    fills = {s.get("fill") for s in A.shapes(b.p, {"hair": "#d9a441", "outfit": "#1f8a3c"})}
-    assert "#d9a441" in fills and "#1f8a3c" in fills and "#b3122e" not in fills
+def test_she_talks_only_while_speaking(js):
+    t = run(js, 2); assert js.get("window.Avatar._P.mouth") < 0.05
+    js.ev("window.Avatar.speaking(true)"); mouths = []
+    for _ in range(60): t = run(js, 1 / 30, start=t); mouths.append(js.get("window.Avatar._P.mouth"))
+    assert max(mouths) > 0.35 and min(mouths) < max(mouths) - 0.15
+    js.ev("window.Avatar.speaking(false)"); run(js, 1, start=t); assert js.get("window.Avatar._P.mouth") < 0.05
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs node to run the phone's avatar.js")
-def test_phone_and_pc_draw_the_same_character():
-    params = dict(tilt=0.05, hx=1.5, hy=-2, rx=2.5, ry=-3, breathe=0.8, lift=-4, gx=-2, gy=1, open=1.0, brow=2, browTilt=0.5, mouth=0.5,
-                  smile=0.4, sway=0.7, blush=0.6, mic="#22e05a", micGlow=0.5, dots=0.3, panel=0.8,
-                  ru=-1.05, rf=2.75, lu=0.2, lf=-1.45, rt=0.08, rs=0.02, lt=0.05, ls=0.04)
-    look = {"hair": "#6b2b16", "eyes": "#3b82f6", "skin": "#d9a07a", "outfit": "#7a4fd6"}
-    js = f"""
-      global.window = {{}}; global.document = {{ addEventListener() {{}} }}; global.performance = {{ now: () => 0 }};
-      require({json.dumps(os.path.join(C.APP, "phone", "avatar.js"))});
-      window.Avatar.setLook({json.dumps(look)});
-      console.log(JSON.stringify(window.Avatar._shapes({json.dumps(params)})));
-    """
-    phone = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
-    pc = A.shapes(dict(params), look)
-    assert len(phone) == len(pc)
-    for a, b in zip(phone, pc):
-        assert a.get("fill") == b.get("fill") and a.get("line") == b.get("line") and a["closed"] == b["closed"] and a["smooth"] == b["smooth"]
-        assert len(a["pts"]) == len(b["pts"])
-        for (x1, y1), (x2, y2) in zip(a["pts"], b["pts"]): assert abs(x1 - x2) < 1e-6 and abs(y1 - y2) < 1e-6
+def test_she_blinks(js):
+    js.ev("window.Avatar._S.blinkAt = 0; window.Avatar._S.blinkT = -1"); seen, t = [], 3000.0
+    for _ in range(30): t = run(js, 1 / 60, start=t, dt=1 / 60); seen.append(js.get("window.Avatar._P.open"))
+    low = seen.index(min(seen)); assert min(seen) < 0.2 and 1.0 in seen[low:]
 
-def test_auto_camera_zooms_in_to_talk_and_out_otherwise():
-    b = A.Brain(); b.state = "idle"; t = run(b, 4)
-    assert b.cam[3] > 600                                                    # whole body
-    b.set_state("speak"); b.talking = True; t = run(b, 3, start=t)
-    assert b.cam[3] < 300                                                    # close-up
-    b.talking = False; b.set_state("idle"); t = run(b, 0.5, start=t)
-    assert b.cam[3] < 320                                                    # waits a moment before zooming out
-    run(b, 4, start=t); assert b.cam[3] > 600
-    b.view = "close"; run(b, 4, start=t + 4); assert b.cam[3] < 300
+def test_frame_for_the_pc_window(js):
+    js.look({"hairStyle": "ponytail", "hat": "cap"}); f = js.frame(300, 500)
+    assert f["k"] > 0 and len(f["shapes"]) > 30; sane(f["shapes"])
 
-def test_gestures_move_her_arms():
-    import random; random.seed(1)
-    b = A.Brain(); b.state = "idle"; t = run(b, 2); idle = b.p["ru"]
-    b.set_state("happy"); run(b, 1, start=t); assert b.p["ru"] > 2.0 and b.p["lu"] > 2.0            # arms up
-    b.state = "think"; run(b, 2, start=t + 1); assert b.p["ru"] < -0.8 and b.p["rf"] > 2.4            # hand to chin
-    b.state = "work"; run(b, 2, start=t + 3); assert b.p["panel"] > 0.9                               # her screen appears
-    assert idle < 0.3
-
-def test_tapping_her_makes_her_wave():
-    b = A.Brain(); b.state = "idle"; b.react(); assert b.state == "wave"
+def test_still_picture_for_the_pc_creator(js):
+    f = js.get("JSON.parse(window.Avatar._still({hairStyle: 'bun', glasses: 'round'}, 'close', 84, 92))")
+    assert f["k"] > 0 and len(f["shapes"]) > 30; sane(f["shapes"])

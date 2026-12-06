@@ -21,6 +21,7 @@
 
   <section id="stage" aria-label="{{NAME}}">
     <canvas id="avatar"></canvas>
+    <canvas id="avatar3d" class="hidden"></canvas>
     <div id="caption"></div>
   </section>
 
@@ -43,7 +44,10 @@
     <button data-say="How are my conversions going?">Conversions</button>
   </div>
 
+  <div id="files" class="files hidden"></div>
   <footer>
+    <button class="mic" id="clip" aria-label="Give her a picture or document">📎</button>
+    <input type="file" id="pick" accept="image/*,.pdf,.docx,.txt,.md,.csv" multiple class="hidden">
     <textarea id="input" rows="1" placeholder="Ask {{NAME}}…" enterkeyhint="send"></textarea>
     <button class="go" id="send">Send</button>
     <button class="mic" id="mic" aria-label="Talk">🎤</button>
@@ -60,7 +64,7 @@
     <label class="row"><span>Show {{NAME}}</span><input type="checkbox" id="showAvatar"><i class="switch"></i></label>
     <div class="row col"><span>Show her as</span><div id="views"><button data-view="auto">Auto</button><button data-view="close">Close-up</button><button data-view="full">Full body</button></div></div>
     <p class="muted small">Auto: close-up while she talks or listens, her whole body the rest of the time (waving, thinking, working, celebrating).</p>
-    <div class="row col"><span>Her colours</span><div id="swatches"></div></div>
+    <a class="button go wide" href="/creator.html" id="creatorLink">✎ Change her look (hair, outfit, face…)</a>
     <label class="row col"><span>Voice</span><select id="voice"></select></label>
     <label class="row col"><span>Talking speed</span><input type="range" id="rate" min="0.7" max="1.5" step="0.05" value="1"></label>
     <div class="buttons">

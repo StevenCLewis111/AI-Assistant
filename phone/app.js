@@ -1,5 +1,9 @@
 // Scarlett's phone app. Talks to Scarlett on your PC through the private API in core/phone_server.py.
 "use strict";
+
+// the glowing sliders fill up to the knob: --p is how far along it is
+function paintRange(r) { const lo = Number(r.min || 0), hi = Number(r.max || 100); r.style.setProperty("--p", ((Number(r.value) - lo) / ((hi - lo) || 1)) * 100 + "%"); }
+document.addEventListener("input", (e) => { if (e.target.type === "range") paintRange(e.target); });
 const $ = (id) => document.getElementById(id);
 const store = {                                  // small settings kept on this phone (storage can be blocked: then they just aren't kept)
   get(k, d) { try { const v = localStorage.getItem("scarlett." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -43,7 +47,8 @@ async function start() {
   try {
     const s = await (await api("/api/status")).json();
     showPairing(false); setState("idle", "connected · " + s.brain);
-    if (s.avatar && s.avatar.look && window.Avatar) { Avatar.setLook(s.avatar.look); paintSwatches(); }
+    if (s.avatar && s.avatar.look && window.Avatar) Avatar.setLook(s.avatar.look);
+    if (s.avatar) use3D(s.avatar.mode === "3d" && s.avatar.model ? s.avatar.model.changed : 0);
     $("about").textContent = `${s.name} ${s.version || ""} on your PC · ${s.skills.length} skills · ${location.host}`;
     if (s.update && !store.get("told-" + s.update, false)) { sys(`Version ${s.update} of ${s.name} is out. Say "update yourself" to install it.`); store.set("told-" + s.update, true); }
     if (!$("chat").children.length) {
@@ -58,16 +63,45 @@ async function start() {
   }
 }
 
+// ------------------------------------------------------------------ pictures and documents (📎): uploaded to the PC, sent with the message
+let files = [];
+function paintFiles() {
+  const box = $("files"); box.innerHTML = ""; box.classList.toggle("hidden", !files.length);
+  for (const f of files) {
+    const b = document.createElement("button"); b.className = "chip";
+    b.textContent = (f.uploading ? "⏳ " : "📎 ") + (f.name.length > 22 ? f.name.slice(0, 20) + "…" : f.name) + "  ×";
+    b.onclick = () => { files = files.filter((x) => x !== f); paintFiles(); }; box.append(b);
+  }
+}
+$("clip").onclick = () => $("pick").click();
+$("pick").onchange = async () => {
+  for (const file of [...$("pick").files].slice(0, 8 - files.length)) {
+    const f = { name: file.name || "photo.jpg", uploading: true }; files.push(f); paintFiles();
+    try {
+      const r = await fetch("/api/upload", { method: "POST", body: file, headers: { "Authorization": "Bearer " + token,
+                            "X-Filename": encodeURIComponent(f.name), "Content-Type": "application/octet-stream" } });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText);
+      f.path = j.path; f.uploading = false;
+    } catch (e) { files = files.filter((x) => x !== f); hint("Couldn't send " + f.name + ": " + e.message); }
+    paintFiles();
+  }
+  $("pick").value = "";
+};
+
 async function send(text) {
   text = (text || "").trim();
+  if (files.some((f) => f.uploading)) { hint("Wait a moment: still sending your file to the PC…"); return; }
+  const sending = files.filter((f) => f.path);
+  if (!text && sending.length) text = sending.length === 1 ? "What's this?" : "What are these?";
   if (!text || busy) return;
+  files = []; paintFiles();
   busy = true; $("send").disabled = true; $("input").value = ""; grow();
-  addMsg("user", text); caption("“" + text + "”");
+  addMsg("user", text + sending.map((f) => "\n📎 " + f.name).join("")); caption("“" + text + "”");
   const bot = addMsg("bot", ""); const body = bot.querySelector(".body");
   setState("think", "thinking…");
   let answer = "", usedTool = false, failed = false;
   try {
-    const r = await api("/api/chat", { text });
+    const r = await api("/api/chat", { text, attachments: sending.map((f) => f.path) });
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -197,28 +231,7 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 
-// ------------------------------------------------------------------ the avatar: show/hide, face mode, colours
-const PALETTES = {
-  hair: ["#b3122e", "#6b2b16", "#2b1b14", "#d9a441", "#1d1d29", "#7a4fd6"],
-  eyes: ["#2fbf71", "#3b82f6", "#8a5a2b", "#6b7a8f", "#a855f7", "#f5c400"],
-  skin: ["#f7d9c4", "#f2c9a8", "#d9a07a", "#b97a52", "#8a5533", "#5e3a22"],
-  outfit: ["#28498c", "#1f8a3c", "#d9374b", "#2b2f3f", "#7a4fd6", "#f5c400"],
-};
-function paintSwatches() {
-  const box = $("swatches"); box.innerHTML = ""; const cur = Avatar.look();
-  for (const [part, colours] of Object.entries(PALETTES)) {
-    const label = document.createElement("span"); label.textContent = part[0].toUpperCase() + part.slice(1); box.append(label);
-    for (const c of colours) {
-      const b = document.createElement("button"); b.style.background = c; b.setAttribute("aria-label", part + " " + c);
-      if (cur[part] === c) b.className = "on";
-      b.onclick = async () => {
-        Avatar.setLook(Object.assign(Avatar.look(), { [part]: c })); Avatar.react(); paintSwatches();
-        try { await api("/api/avatar", { look: Avatar.look() }); } catch {}
-      };
-      box.append(b);
-    }
-  }
-}
+// ------------------------------------------------------------------ the avatar: show/hide, face mode (her look: creator.html)
 const showAvatar = (on) => { document.body.classList.toggle("noavatar", !on); if (!on) document.body.classList.remove("face"); };
 prefs.avatar = store.get("avatar", true); prefs.face = store.get("face", false); prefs.view = store.get("view", "auto");
 Avatar.setView(prefs.view);
@@ -226,6 +239,27 @@ function paintViews() { for (const b of document.querySelectorAll("#views button
 document.getElementById("views").onclick = (e) => { const v = e.target.dataset && e.target.dataset.view; if (v) { store.set("view", prefs.view = v); Avatar.setView(v); paintViews(); } };
 showAvatar(prefs.avatar); document.body.classList.toggle("face", prefs.avatar && prefs.face);
 Avatar.mount($("avatar"));
+// the realistic 3D Scarlett (when a model has been added in the character creator): everything sent to the cartoon goes to her too
+let threeOn = false, threeModel = 0;
+for (const fn of ["setState", "speaking", "pulse", "react", "setView"]) {
+  const orig = Avatar[fn].bind(Avatar);
+  Avatar[fn] = (...a) => { orig(...a); if (threeOn && window.Avatar3D) Avatar3D[fn](...a); };
+}
+function script(src) { return new Promise((ok, bad) => { const e = document.createElement("script"); e.src = src; e.onload = ok; e.onerror = bad; document.head.append(e); }); }
+async function use3D(changed) {
+  if (!changed) { if (threeOn) { threeOn = false; Avatar3D.stop(); $("avatar3d").classList.add("hidden"); $("avatar").classList.remove("hidden"); Avatar.mount($("avatar")); } return; }
+  if (threeOn && changed === threeModel) return;
+  try {
+    if (!window.THREE3D) await script("/vendor/three-avatar.js");
+    if (!window.Avatar3D) await script("/avatar3d.js");
+    $("avatar3d").classList.remove("hidden"); Avatar3D.mount($("avatar3d"));
+    await Avatar3D.load("/api/model", token); threeModel = changed; threeOn = true;
+    Avatar3D.setView(prefs.view); Avatar.stop(); $("avatar").classList.add("hidden");
+  } catch (e) {
+    $("avatar3d").classList.add("hidden"); hint("Couldn't show the 3D " + NAME + " (" + e.message + "), so here's the cartoon.");
+  }
+}
+$("avatar3d").onclick = () => Avatar.react();
 $("avatar").onclick = () => Avatar.react();
 $("face").onclick = () => { prefs.face = !document.body.classList.contains("face"); document.body.classList.toggle("face", prefs.face); store.set("face", prefs.face); };
 $("showAvatar").onchange = (e) => { store.set("avatar", prefs.avatar = e.target.checked); showAvatar(prefs.avatar); };
@@ -233,7 +267,7 @@ $("showAvatar").onchange = (e) => { store.set("avatar", prefs.avatar = e.target.
 // ------------------------------------------------------------------ settings sheet
 function openSheet(id) { $(id).classList.remove("hidden"); }
 function closeSheet(id) { $(id).classList.add("hidden"); }
-$("gear").onclick = () => { $("showAvatar").checked = prefs.avatar; paintSwatches(); paintViews(); $("speak").checked = prefs.speak; $("convo").checked = prefs.convo; $("rate").value = prefs.rate; fillVoices(); openSheet("settings"); };
+$("gear").onclick = () => { $("showAvatar").checked = prefs.avatar; paintViews(); $("speak").checked = prefs.speak; $("convo").checked = prefs.convo; $("rate").value = prefs.rate; paintRange($("rate")); fillVoices(); openSheet("settings"); };
 $("closeSettings").onclick = () => closeSheet("settings");
 $("speak").onchange = (e) => store.set("speak", prefs.speak = e.target.checked);
 $("convo").onchange = (e) => store.set("convo", prefs.convo = e.target.checked);
@@ -242,11 +276,16 @@ $("rate").onchange = (e) => store.set("rate", prefs.rate = Number(e.target.value
 $("settings").onclick = (e) => { if (e.target.id === "settings") closeSheet("settings"); };
 
 // ------------------------------------------------------------------ background jobs (conversions): say when they finish
-let lastJob = null;
+let lastJob = null, lastNotice = null;
 async function checkJobs() {
   if (!token || busy || document.hidden || !$("pair").classList.contains("hidden")) return;
   try {
     const s = await (await api("/api/status")).json(), js = s.jobs || [];
+    // reminders and timers that went off on the PC: shown, spoken and buzzed here too
+    const ns = s.notices || [], newest = ns.reduce((m, n) => Math.max(m, n.id), 0);
+    if (lastNotice === null) lastNotice = Math.max(newest, store.get("lastNotice", 0));
+    for (const n of ns) if (n.id > lastNotice) { sys(n.text); speak(n.text); Avatar.setState("wave"); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+    if (newest > lastNotice) { lastNotice = newest; store.set("lastNotice", newest); }
     const top = js.reduce((m, j) => Math.max(m, j.id), 0);
     if (lastJob === null) { lastJob = Math.max(top, store.get("lastJob", 0)); return; }
     for (const j of js.slice().reverse()) {

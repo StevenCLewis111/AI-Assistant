@@ -2,6 +2,176 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.12.2 (2026-12-05)
+
+- **Publishing to GitHub works from Settings**: Settings > GitHub has a box for a GitHub token and a **Publish this version**
+  button (plus Check GitHub). Updates, the phone and other PCs only see versions that are published.
+- Fixed why publishing failed: the GitHub copy on your PC (the AI-Assistant folder) had fallen behind GitHub, so GitHub
+  refused the code but kept the version tag (that's the stray v0.8.0). Now the copy is brought exactly up to date first, a
+  half-finished tag is cleared and redone, and code and tag go up together or not at all.
+- **Check now explains itself**: when your version is newer than anything on GitHub it says so, and how to publish it,
+  instead of just "up to date".
+- Fixed: the Settings page had grown taller than the window, which hid Updates, GitHub and the Save button. It scrolls now,
+  and long rows no longer run off the edge.
+
+## 0.12.1 (2026-12-05)
+
+- **Opening apps understands everyday wording**: "open my file explorer", "the calculator app", "wifi settings", "Spotify
+  please". She also finds **Microsoft Store apps** (Spotify, Netflix, Xbox…), which weren't found before, plus Windows
+  pages like Sound, Display, Bluetooth, Wi-Fi, Windows Update, Recycle Bin and Device Manager.
+- New: **set the volume** to a level ("volume to 30"); **save notes and lists** (Documents\Scarlett Notes);
+  **write files** anywhere. She never overwrites: an existing file gets a "(2)" copy unless you ask her to add to the end.
+- When she can't get online, she says so plainly instead of reporting a technical error.
+- Checked every one of her 77 skills: what she's told about each one matches what it accepts, and the read-only ones all run.
+
+## 0.12.0 (2026-12-05)
+
+- **Give her pictures and documents.** On the PC: the 📎 button, or Ctrl+V a picture you copied (Print Screen, Snipping Tool,
+  "Copy image") or files copied in Explorer. On the phone: 📎 to pick photos or take one, or send documents. Ask anything:
+  "what Pokémon is this?", "read this receipt", "summarise this PDF", "rename this picture to what's in it"…
+  Pictures are looked at by her eyes (Gemma 3 on your PC, which downloads by itself the first time, 3.3 GB; or Claude, if
+  Claude is her brain). PDFs, Word files and text files are read.
+- **"What's on my screen?"** She takes a picture of your screen and looks at it (error messages, what to click…).
+- **Claude as her brain (optional)**: Settings > Claude (cloud brain): paste an API key from console.anthropic.com
+  and pick Haiku (cheap), Sonnet (best value) or Opus (smartest), then choose Claude under Brain. That makes her as smart as
+  the big assistants, pictures included. It's pay per use; your files stay on the PC.
+- Settings > Model offers qwen3:4b / 8b / 14b.
+- New add-on: PDF & Word reader (setup.bat installs it).
+
+## 0.11.0 (2026-12-05)
+
+- **She can't claim she did something she didn't.** If she says "done", "renamed", "rolled a 6"… without actually using a
+  skill, a checker catches it, she says "Hold on: I hadn't actually done that yet", and does it for real (or says she can't).
+  Her instructions now say plainly that only skills change things.
+- **A smarter default brain: Qwen 3 4B** (it downloads by itself). Llama 3.2 3B, the old default, is poor at using skills and
+  gets switched; a brain you chose yourself, like Qwen 3 8B, is kept. She can take up to 10 steps for a request (was 5).
+- **Fun skills are on from the start**: dice, coins, pick-for-me, weather, jokes, trivia, Wikipedia, dictionary, NASA,
+  currency. They need no download, so there's nothing to turn on (Downloads can turn one off).
+- New everyday skills:
+  - **Memory**: "remember that my cartoons are on F:", "what do you remember?", "forget …". It's kept for good and she always knows it.
+  - **Reminders and timers**: "remind me at 5pm to…", "set a 10 minute timer for the pasta", "what reminders do I have?",
+    "cancel…". When one goes off: a pop-up on the PC, a beep, she says it (if her voice is on), and the phone shows and buzzes it.
+  - **Calculator**: exact maths, percentages and unit conversions ("15% of 240", "72 f in c", "3.5 miles in km").
+  - **Read a web page**: give her a link to summarise or answer questions about.
+  - **Clipboard**: "copy that", "what's on my clipboard?" (to explain, fix or translate what you copied).
+
+## 0.10.2 (2026-12-05)
+
+- **She can use all your drives and folders**: no more allowed-folders list to manage. The only places she keeps out of are
+  Windows' own system folders (Windows, Program Files, ProgramData…), where moving things could break the PC. She still
+  shows you and waits for Allow before moving, renaming, converting or deleting anything. Settings > Your files switches
+  back to "only these folders" if you ever want that.
+
+## 0.10.1 (2026-12-05)
+
+- **Clean folder names** (a skill, and a "Just clean folder names" button on Tidy media): renames the folders inside a folder
+  to just the series or movie name. Every word gets a capital first letter, spaces replace _ and dots, and years, [tags], (extra
+  text), 1080p / DVDrip / Complete Series are dropped. Names are checked online for the show's own spelling (SpongeBob
+  SquarePants), and nothing inside the folders changes. You see the new names first; Undo puts the old ones back.
+- **Folders she isn't allowed in yet (like F:\Videos): she now asks** "Let me use it?" and adds it when you say yes,
+  instead of failing quietly. She never touches Windows' own system folders.
+- She explains what went wrong when a request fails, instead of just asking how she can help.
+
+## 0.10.0 (2026-12-05)
+
+- **Tidy media** (a new tab, and the tidy_media skill): the whole job for shows, movies and music, in one go, without needing
+  her brain. It looks every title up online (TVmaze, Wikidata, MusicBrainz, plus TMDB if you have a key; no accounts needed),
+  renames to short clean names (no more DVDrip / 1080p / x264), and sorts into
+  TV Shows > Genre > Show > Season 01 (S01M01-style show movies go at the end of their season),
+  Movies > Genre > Movie (Year), and Music > Genre > Artist > "Artist - Song". It converts to mp4 / mp3, checks each new file
+  plays all the way through, and only then sends the original to the Recycle Bin. Its report covers missing episodes and
+  seasons, a show's movies, other movies in the same series, and what it didn't recognise. Nothing happens until you press
+  Do it, and Undo the moves puts everything back.
+- **Fixed: she ignored her skills when using Ollama.** Ollama only read 2-4 thousand tokens of each request and silently
+  dropped the start: her instructions and her list of skills. She now talks to Ollama directly with room for 12,288, and
+  offers the brain only the ~16 skills that fit each request, which small brains handle far better.
+- Song tags are read (and fixed) with mutagen, and originals go to the Recycle Bin with Send2Trash (both installed by setup.bat,
+  or Downloads > Essentials).
+
+## 0.9.6 (2026-12-05)
+
+- Fixed: the mouse wheel now scrolls any list it's over (Change her look, Downloads, the Start from row), even when the
+  pointer is on a button or label inside it. Before, you had to drag the scroll bar.
+- Fixed: choosing an option in Change her look no longer jumps the list back to the top.
+- New skill: **search the web** (for facts about shows, movies, songs, anything up to date).
+
+## 0.9.5 (2026-12-04)
+
+- Fixed her lumpy hips: they now taper smoothly from her waist into her thighs (following the Hips and Build sliders), and
+  shorts have straight hems instead of round lumps.
+
+## 0.9.4 (2026-12-04)
+
+- **Scarlett has her own icon**: her face, on the window, the taskbar, Alt+Tab, the tray and the phone app (it also shows when
+  you add the phone app to your home screen).
+- setup.bat puts a **Scarlett shortcut on your desktop** with her icon.
+
+## 0.9.3 (2026-12-04)
+
+- Fixed: closing Scarlett with ✕ only hid her by the clock, so she kept running and held her font files. Unzipping a new
+  version over her folder then couldn't replace them, and starting her again brought back the old copy.
+  - ✕ now closes her completely. To keep her by the clock instead, turn on Settings > "✕ button".
+  - Quitting stops everything (tray icon, phone access, voice) and leaves nothing running.
+  - Her fonts load from a temporary copy, so the files in her folder are never locked.
+- Starting a newer version while an older one is still running closes the old one and takes over automatically.
+
+## 0.9.2 (2026-12-04)
+
+- **New look for buttons, scroll bars and sliders**: glowing neon pictures throughout the PC window. Buttons use one glowing
+  bar: blue, green for "go", red for "danger", brighter on hover, dimmed when not available. Scroll bars have glowing arrows,
+  a track and a thumb you drag. Sliders have a glowing track that fills up to a round knob.
+- The phone app's buttons and sliders use the same pictures. (Phones hide scroll bars, so there's nothing to skin there.)
+- They need Pillow (in Downloads > Essentials > Tray icon); without it the plain ones are used.
+
+## 0.9.1 (2026-12-04)
+
+- **Change her look is now part of the PC app**, with no web browser: Settings > Change her look… opens it as a page of the
+  window (‹ Back returns to Settings). It has a live preview (Body / Face), Start from (ready-made and saved looks), tabs for
+  Body, Face, Eyes, Hair, Makeup, Outfit and Extras, colour swatches plus "Any colour…", sliders (click a name to reset),
+  Undo, Random, Save this look… and the 3D model tab (choose her .glb, switch the phone to 3D, remove it).
+  "Open the character creator" opens it there too. The phone keeps its own creator in the app.
+
+## 0.9.0 (2026-12-04)
+
+- **Downloads tab**: everything Scarlett doesn't come with, in one place, with a **Download all** button. Downloads run in the
+  background one at a time while you keep chatting (or say "download all the add-ons" / "download the weather skill").
+  - Essentials: tray icon, hotkey, her animated picture, phone QR code, movie & TV name reader, the converter.
+  - Brain: Ollama, plus Llama 3.2 (quick), Qwen 3 (smarter), and Gemma 3 / Moondream, which let her **look at pictures**
+    ("what's in this photo?").
+  - Voice: **her voice on the PC** (Settings > Her voice: read answers out loud), three voices to pick from, and
+    **talking to her on the PC**: a 🎤 button in the chat. Everything works offline.
+  - Fun skills: weather, jokes and random facts, a trivia quiz, Wikipedia and a dictionary, NASA's picture of the day,
+    a currency converter, dice, coins and "pick for me".
+  - Apps: Git (for publishing) and Tailscale (the phone app away from home).
+- Downloaded voices and models are kept out of updates and GitHub.
+
+## 0.8.1 (2026-12-04)
+
+- Fixed: Scarlett could freeze while starting, so her window never appeared and starting her again did nothing.
+  Her animated picture now runs in the background; if it can't start, the window opens anyway with a short message.
+- Starting Scarlett when she's already open brings her window to the front. If the open copy is stuck, she offers to
+  close it and start again, instead of doing nothing.
+- If the window ever freezes, the log records exactly where; hard crashes go to logs/crash.log.
+- `run.bat safe` starts her without the animated picture.
+- When publishing to GitHub fails, the log now includes git's own explanation.
+
+## 0.8.0 (2026-12-04)
+
+- **Create-a-Scarlett**, a Sims-style character creator. On the phone: ⚙ > "Change her look". On the PC: Settings >
+  "Change her look…". Tabs for Body, Face, Eyes, Hair, Makeup, Outfit and Extras:
+  7 hairstyles (long, wavy, bob, pixie, ponytail, braid, bun) and 4 fringes; 7 tops (jacket, T-shirt, tank, blouse, sweater,
+  hoodie, dress) with 5 patterns; pants, jeans, skirt or shorts; tights; sneakers, boots or flats; glasses (cat-eye, round,
+  oval, square), earrings, necklaces, hats; 27 sliders (height, build, shoulders, waist, hips, head, face, jaw, chin, nose,
+  lips, eyes, brows, freckles, blush, lashes, eyeshadow…); any colour. Random, Undo, and saved looks of your own.
+- Ready-made looks to start from, including three based on the photos you shared.
+- **The headset is now an accessory** (off by default): headset + mic, headphones or earbuds, in any colour.
+- Ask her: "change your hair to a blonde bob", "put your glasses on", "open the character creator".
+- **Realistic 3D Scarlett**: add a full-body .glb made from a photo in MetaPerson Creator or Avaturn (creator > "Realistic 3D",
+  or say "use my 3D model" after downloading it). She blinks, looks around, lip-syncs and gestures with the model's own face
+  shapes and skeleton, on the phone and in the creator. The model stays on your PC: never sent to GitHub, never touched by updates.
+- The PC window and the phone now draw the cartoon Scarlett from the same file, so she looks the same on both.
+- New add-on (installed by setup.bat / the updater): mini-racer.
+
 ## 0.7.0 (2026-12-04)
 
 - **Converts files**: video (mp4, mkv, webm, mov, avi, gif clips), music (mp3, m4a, flac, wav, ogg, opus, or the sound

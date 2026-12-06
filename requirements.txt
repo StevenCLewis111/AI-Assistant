@@ -6,6 +6,11 @@ keyboard>=0.13     # Ctrl+Alt+Space show/hide from any app
 guessit>=3.8       # reads movie and TV file names, e.g. The.Expanse.S02E05.1080p.mkv
 imageio-ffmpeg>=0.5  # FFmpeg for converting video and music (includes Intel Quick Sync)
 pillow-heif>=0.16   # reads iPhone HEIC photos
+mini-racer>=0.12   # runs phone/avatar.js so the PC window draws Scarlett exactly like the phone
 qrcode>=7.4        # the QR code you scan to pair your phone
 # for the tests
 pytest>=8
+mutagen            # reads and writes music tags (artist, song, genre) for Tidy media
+send2trash         # sends originals to the Recycle Bin after converting (instead of deleting them for good)
+pypdf              # reads PDFs you give her
+python-docx        # reads Word documents you give her
