@@ -133,12 +133,12 @@ SYNONYMS = {"explorer": "folder open", "files": "folder file", "mp4": "convert v
             "avi": "convert video", "flac": "convert music", "wav": "convert music", "change": "convert", "turn": "convert",
             "tidy": "tidy organize sort", "clean": "tidy organize", "sort": "tidy organize", "organize": "tidy sort", "organise": "tidy sort",
             "arrange": "tidy organize", "rearrange": "tidy organize", "rename": "tidy rename", "genre": "tidy media",
-            "episode": "tidy media show report", "episodes": "tidy media show report", "season": "tidy media show", "seasons": "tidy media show",
+            "episode": "tidy media show report name seasons episodes", "episodes": "tidy media show report name seasons episodes", "season": "tidy media show name seasons episodes", "seasons": "tidy media show name seasons episodes",
             "missing": "report tidy media", "series": "show tidy media", "show": "show media", "shows": "show tidy media",
             "movie": "tidy media movie", "movies": "tidy media movie", "film": "movie media", "music": "tidy music convert",
             "song": "tidy music", "songs": "tidy music", "artist": "music tidy", "duplicate": "duplicates", "copies": "duplicates",
-            "google": "search web", "internet": "search web", "online": "search web", "look": "search", "lookup": "search",
-            "who": "search wikipedia", "what": "search", "update": "updates", "upgrade": "updates", "github": "github publish",
+            "claude": "claude account", "account": "claude account", "accounts": "claude account", "check": "check names show", "standard": "check names show", "format": "check names show", "follow": "check names show", "naming": "check names show rename", "named": "check names", "match": "check names", "google": "search web", "internet": "search web", "online": "search web", "look": "search", "lookup": "search",
+            "who": "search wikipedia", "what": "search", "update": "updates zip", "upgrade": "updates zip", "zip": "zip update", "unzip": "zip update", "github": "github publish",
             "addon": "addons download", "addons": "addons download", "download": "download addons", "install": "download addons",
             "look": "look picture", "photo": "picture look", "picture": "picture look", "image": "picture look convert",
             "screen": "lock", "lock": "lock", "sleep": "sleep", "restart": "restart", "shutdown": "shutdown", "volume": "media control",
@@ -164,21 +164,31 @@ STOP = set("a an the to of in on for and or my me i you your it its is are be ca
 
 def _words(text): return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP and len(w) > 1]
 
-def pick(text, limit=16):
-    """the skills to offer for this request (schemas), best first; all of them when the request is about skills themselves"""
-    every = schemas()
-    if len(every) <= limit: return every
+def _scores(text, every):
     want = []
     for w in _words(text): want += [w] + SYNONYMS.get(w, "").split()
     stems = {w[:5] for w in want}
-    scored = []
+    out = {}
     for s in every:
         f = s["function"]; name = f["name"]
         nwords = {w[:5] for w in name.split("_")}; dwords = {w[:5] for w in _words(f.get("description", ""))}
         score = 3 * len(stems & nwords) + len(stems & dwords)
-        if score >= 2: scored.append((score, name))                     # one stray word in a description isn't enough
-    chosen = [n for _, n in sorted(scored, key=lambda x: -x[0])][:limit - 2]
+        if score >= 2: out[name] = score                                 # one stray word in a description isn't enough
+    return out
+
+def pick(text, limit=16, context="", keep=()):
+    """the skills to offer for this request (schemas), best first.
+    context: what the user said just before (a follow-up like "no, the other folder" doesn't name the skill again);
+    keep: skills that must stay on offer (the ones she just used, so she can redo or fix them)."""
+    every = schemas()
+    if len(every) <= limit: return every
+    by = {s["function"]["name"]: s for s in every}
+    chosen = [n for n in dict.fromkeys(keep) if n in by][:8]
+    now, before = _scores(text, every), _scores(context, every) if context else {}
+    ranked = sorted(set(now) | set(before), key=lambda n: -(now.get(n, 0) * 2 + before.get(n, 0)))   # this message counts most
+    for n in ranked:
+        if len(chosen) >= limit - 2: break
+        if n not in chosen: chosen.append(n)
     for n in ALWAYS:
         if n not in chosen and len(chosen) < limit: chosen.append(n)
-    by = {s["function"]["name"]: s for s in every}
     return [by[n] for n in chosen if n in by]

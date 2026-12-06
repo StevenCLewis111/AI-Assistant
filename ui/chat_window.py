@@ -54,6 +54,7 @@ class ChatWindow:
         root.after(30, self._pump)
         threading.Thread(target=self._warm_up, name="start brain", daemon=True).start()
         if updater.due(): root.after(8000, lambda: self._check_updates(quiet=True))
+        root.after(5000, self._zip_waiting)
         self.tray = extras.start_tray(lambda: root.after(0, self.show), lambda: root.after(0, self.hide), lambda: root.after(0, self.quit))
         extras.start_hotkey(lambda: root.after(0, self.toggle))
         self.say("system", f"Hi {C.get('user_name', '')}! Type a question, or /help for commands.".replace("Hi !", "Hi!"))
@@ -185,6 +186,7 @@ class ChatWindow:
         files, self.attached = self.attached, []; self._paint_chips()
         self.say("user", text + "".join(f"\n📎 {os.path.basename(p)}" for p in files)); self.say("bot", ""); self.busy = True
         self._tool_used = self._failed = False
+        self._stream = self._voice_stream() if C.get("voice.speak") else None     # she reads it out as she writes it
         self.send_btn.set_enabled(False); self.stop_btn.set_enabled(True); self.set_state("think", "looking…" if files else "thinking…")
         threading.Thread(target=self._work, args=(text, files), name="answer", daemon=True).start()
 
@@ -208,13 +210,31 @@ class ChatWindow:
         pop.geometry(f"+{max(0, x)}+{max(0, y)}"); pop.lift(); pop.focus_force()
 
     # ---------------------------------------------------------------- her voice and the mic (add-ons from Downloads)
+    def _voice_hooks(self):
+        import voice
+        post = lambda *m: self.q.put(("call", m))
+        def ended():
+            if voice._current["stream"] is None:                    # not when a newer answer has already started talking
+                self.avatar.speaking(False)
+                if not self.busy and self.dot.state != "error": self.set_state("idle", "ready")
+        return dict(on_start=lambda: post(lambda: (self.avatar.speaking(True), self.set_state("speak", "speaking…"))),
+                    on_word=lambda: post(self.avatar.pulse), on_end=lambda: post(ended),
+                    on_error=lambda msg: post(lambda: self.say("system", msg)))
+
+    def _voice_stream(self):
+        """a voice to feed this answer into as it streams; None (with a one-time note why) when she can't talk"""
+        import voice
+        missing = voice.why_not()
+        if missing:
+            if not getattr(self, "_told_no_voice", False):
+                self._told_no_voice = True; self.say("system", missing + " (Or turn her voice off in Settings.)")
+            return None
+        return voice.Stream(**self._voice_hooks())
+
     def _speak(self, text):
         import voice
         if not text or not voice.ready(): return
-        post = lambda *m: self.q.put(("call", m))
-        voice.say(text, on_start=lambda: post(lambda: (self.avatar.speaking(True), self.set_state("speak", "speaking…"))),
-                  on_word=lambda: post(self.avatar.pulse),
-                  on_end=lambda: post(lambda: (self.avatar.speaking(False), self.set_state("idle", "ready") if not self.busy else None)))
+        voice.say(text, **self._voice_hooks())
 
     def _mic(self):
         import ears
@@ -246,7 +266,9 @@ class ChatWindow:
         try:
             while True:
                 kind, value = self.q.get_nowait()
-                if kind == "text": self._append(value); self.set_state("speak", "answering…"); self.avatar.speaking(True)
+                if kind == "text":
+                    self._append(value); self.set_state("speak", "answering…"); self.avatar.speaking(True)
+                    if getattr(self, "_stream", None): self._stream.feed(value)
                 elif kind == "tool":
                     self.say("tool", f"▸ using {value['name']} " + ", ".join(f"{k}={v}" for k, v in value["args"].items()))
                     self.set_state("think", f"using {value['name']}…"); self._tool_used = True; self.avatar.set_state("work")
@@ -269,9 +291,12 @@ class ChatWindow:
                     self.say("user", value[0] + "   (from your phone)"); self.say("bot", value[1] + "\n")
                 elif kind == "finished":
                     self.busy = False; self.send_btn.set_enabled(True); self.stop_btn.set_enabled(False)
-                    self._append("\n"); self.avatar.speaking(False)
-                    if value is None and C.get("voice.speak"): self._speak(self._last_answer)
-                    if self.dot.state != "error": self.set_state("idle", "ready")
+                    self._append("\n")
+                    stream, self._stream = getattr(self, "_stream", None), None
+                    if stream: stream.finish()                          # she finishes the last sentence; her lips stop when she does
+                    else:                                               # (with a voice, she goes quiet and idle when it ends)
+                        self.avatar.speaking(False)
+                        if self.dot.state != "error": self.set_state("idle", "ready")
                     if getattr(self, "_tool_used", False) and not getattr(self, "_failed", False): self.avatar.set_state("happy")
         except queue.Empty: pass
         self.root.after(30, self._pump)
@@ -425,15 +450,18 @@ class ChatWindow:
         for m in ("qwen3:4b", "qwen3:8b", "qwen3:14b"):
             T.Button(r, m, lambda m=m: self.model_var.set(m), kind="tab").pack(side="left", padx=(0, 6))
 
-        r = row("Claude (cloud brain)")
-        self.claude_var = tk.StringVar(value=C.env("ANTHROPIC_API_KEY"))
-        e = tk.Entry(r, textvariable=self.claude_var, width=16, show="•"); T.style_text(e); e.pack(side="left", padx=(0, 8))
+        r = row("Claude account")
+        self.acct_row = r; self._acct_btns = []
+        self._paint_accounts()
+        r = row("Claude model")
         self.cloud_var = tk.StringVar(value=C.get("brain.cloud_model") or "claude-sonnet-5-5"); self._cloud_btns = {}
         for m, label in (("claude-haiku-5-5", "Haiku"), ("claude-sonnet-5-5", "Sonnet"), ("claude-opus-5-5", "Opus")):
             b = T.Button(r, label, lambda m=m: self._pick_cloud(m), kind="tab"); b.pack(side="left", padx=(0, 6))
             b.set_active(m == self.cloud_var.get()); self._cloud_btns[m] = b
         r = row("")
-        T.Label(r, "Optional: an API key from console.anthropic.com (pay per use) makes her as smart as Claude, pictures included. "
+        T.Label(r, "Optional: a Claude account makes her as smart as Claude, pictures included. Sign in opens the Claude Console "
+                   "in your browser: log in to whichever account you like, make an API key (pay per use) and add it here. Keep as many "
+                   "accounts as you want and click one to switch. (Anthropic doesn't let apps use a claude.ai Pro/Max login.) "
                    "Pick Claude under Brain to use it. Haiku is cheapest, Sonnet best value, Opus smartest. Your files stay on "
                    "this PC; what you say goes to Anthropic. Model: qwen3:8b is smarter than 4b, 14b smartest but slow.",
                 kind="muted", inner=True, wraplength=640, justify="left").pack(side="left")
@@ -488,6 +516,7 @@ class ChatWindow:
         T.Button(r, "Check now", self._check_updates).pack(side="left", padx=(0, 6))
         self.update_btn = T.Button(r, "Update now", self._install_update, kind="go"); self.update_btn.pack(side="left", padx=(0, 6))
         self.update_btn.set_enabled(bool(C.get("updates.available")))
+        T.Button(r, "Install from zip…", self._install_zip).pack(side="left", padx=(0, 6))
         T.Button(r, "Undo last update", self._undo_update, kind="danger").pack(side="left", padx=(0, 10))
         self.auto_var = tk.BooleanVar(value=bool(C.get("updates.auto_check", True)))
         T.Toggle(r, self.auto_var, command=lambda: C.set("updates.auto_check", self.auto_var.get()), inner=True).pack(side="left")
@@ -506,6 +535,72 @@ class ChatWindow:
         T.Button(bar, "Test the brain", self._test_brain).pack(side="left", padx=8)
         T.Button(bar, "Open settings file", lambda: _open(C.SETTINGS_FILE)).pack(side="left")
         self.settings_msg = T.Label(page, "", kind="muted", wraplength=860, justify="left"); self.settings_msg.pack(anchor="w")
+
+    def _paint_accounts(self):
+        import accounts
+        for w in self._acct_btns: w.destroy()
+        self._acct_btns = []; cur = accounts.active()
+        for a in accounts.all():
+            b = T.Button(self.acct_row, a["name"], lambda n=a["name"]: self._use_account(n), kind="tab"); b.pack(side="left", padx=(0, 6))
+            b.set_active(bool(cur) and a["name"] == cur["name"]); self._acct_btns.append(b)
+        for label, fn, kind in (("Add account…", self._add_account, "go"), ("Sign in to Claude", self._sign_in, None),
+                                ("Remove", self._remove_account, "danger")):
+            if label == "Remove" and not cur: continue
+            b = T.Button(self.acct_row, label, fn, **({"kind": kind} if kind else {})); b.pack(side="left", padx=(0, 6)); self._acct_btns.append(b)
+
+    def _use_account(self, name):
+        import accounts
+        accounts.use(name); self._paint_accounts()
+        self.settings_msg.configure(text=f"Using the Claude account \"{name}\"." + ("" if self.engine_var.get() == "anthropic" else " Pick Claude under Brain to use it."))
+
+    def _sign_in(self):
+        import accounts
+        accounts.sign_in()
+        self.settings_msg.configure(text="The Claude Console is open in your browser. Log in to the account you want, press Create Key, "
+                                         "copy it, then come back and press Add account….")
+
+    def _remove_account(self):
+        import accounts
+        cur = accounts.active()
+        if not cur: return
+        from tkinter import messagebox
+        if not messagebox.askyesno("Remove account", f"Remove the Claude account \"{cur['name']}\" from Scarlett?\n"
+                                   "(Its key is deleted from this PC only; your Claude account itself isn't touched.)", parent=self.root): return
+        accounts.remove(cur["name"]); self._paint_accounts(); self.settings_msg.configure(text=f"Removed {cur['name']}.")
+
+    def _add_account(self):
+        import accounts
+        win = tk.Toplevel(self.root); win.title("Add a Claude account"); win.transient(self.root); self._bg(win)
+        T.Label(win, "Add a Claude account", kind="title").pack(anchor="w", padx=20, pady=(16, 4))
+        T.Label(win, "1. Press Sign in, log in to the Claude account you want, and press Create Key.\n"
+                     "2. Copy the key (it starts with sk-ant-) and paste it below.\n3. Give it a name you'll recognise.",
+                kind="muted", justify="left").pack(anchor="w", padx=20)
+        f = tk.Frame(win); f.pack(fill="x", padx=20, pady=10); self._bg(f)
+        name_var, key_var = tk.StringVar(value="Personal" if not accounts.all() else ""), tk.StringVar()
+        for label, var, show in (("Name", name_var, ""), ("API key", key_var, "•")):
+            r = tk.Frame(f); r.pack(fill="x", pady=4); self._bg(r)
+            T.Label(r, label, width=10, anchor="w").pack(side="left")
+            e = tk.Entry(r, textvariable=var, width=46, show=show); T.style_text(e); e.pack(side="left")
+        msg = T.Label(win, "", kind="muted", wraplength=460, justify="left"); msg.pack(anchor="w", padx=20)
+        bar = tk.Frame(win); bar.pack(fill="x", padx=20, pady=(6, 16)); self._bg(bar)
+        def save():
+            msg.configure(text="Checking the key with Claude…")
+            def work():
+                try: n = accounts.add(name_var.get(), key_var.get()); err = None
+                except accounts.AccountError as e: n, err = None, str(e)
+                def done():
+                    if err: msg.configure(text=err); return
+                    win.destroy(); self._paint_accounts()
+                    self.settings_msg.configure(text=f"Added and switched to \"{n}\"." + ("" if self.engine_var.get() == "anthropic"
+                                                                                       else " Pick Claude under Brain to use it."))
+                self.root.after(0, done)
+            threading.Thread(target=work, name="check key", daemon=True).start()
+        T.Button(bar, "Sign in to Claude", self._sign_in).pack(side="left")
+        T.Button(bar, "Check & save", save, kind="go").pack(side="right")
+        T.Button(bar, "Cancel", win.destroy).pack(side="right", padx=8)
+        win.update_idletasks(); r = self.root                                   # over the middle of her window
+        win.geometry(f"+{r.winfo_rootx() + max(0, (r.winfo_width() - win.winfo_width()) // 2)}+{r.winfo_rooty() + max(0, (r.winfo_height() - win.winfo_height()) // 3)}")
+        win.lift(); win.focus_force()
 
     def _pick_cloud(self, m):
         self.cloud_var.set(m); C.set("brain.cloud_model", m)
@@ -613,6 +708,39 @@ class ChatWindow:
             self.root.after(0, done)
         threading.Thread(target=work, name="update", daemon=True).start()
 
+    def _install_zip(self, path=None):
+        """update from a Scarlett-x.y.z.zip on this PC: pick it (the newest in Downloads is suggested), unzip, replace, restart"""
+        if self.busy: return
+        if path is None:
+            from tkinter import filedialog
+            found = updater.find_zip()
+            path = filedialog.askopenfilename(parent=self.root, title="Pick the Scarlett zip to install",
+                                              initialdir=os.path.dirname(found[0]) if found else os.path.expanduser("~/Downloads"),
+                                              initialfile=os.path.basename(found[0]) if found else "",
+                                              filetypes=[("Scarlett zip", "*.zip")])
+            if not path: return
+        self.settings_msg.configure(text="Updating from the zip…"); self.set_state("think", "updating…")
+        def work():
+            try: msg = updater.install_zip(path, say=lambda t: self.q.put(("status", ("think", t))))
+            except updater.UpdateError as e: msg = f"The update didn't happen: {e}"
+            def done():
+                self.settings_msg.configure(text=msg[:200]); self.say("system", msg); self.set_state("idle", "ready")
+                if msg.endswith("Restart me to use it."):
+                    self.say("system", "Restarting in 3 seconds…"); self.root.after(3000, updater.restart)
+            self.root.after(0, done)
+        threading.Thread(target=work, name="update", daemon=True).start()
+
+    def _zip_waiting(self):
+        """at start-up: a newer Scarlett zip sitting in Downloads? Say so (once per version)"""
+        def work():
+            try: found = updater.find_zip()
+            except Exception: found = None
+            if not found or C.get("updates.zip_seen") == found[1]: return
+            C.set("updates.zip_seen", found[1])
+            self.q.put(("call", (lambda: self.say("system", f"There's a newer version of me in {found[0]} (version {found[1]}). "
+                                                  "Say \"update from the zip\", or Settings > Updates > Install from zip…"),)))
+        threading.Thread(target=work, name="zip check", daemon=True).start()
+
     def _undo_update(self):
         try: rep = updater.rollback()
         except updater.UpdateError as e: self.settings_msg.configure(text=str(e)); return
@@ -629,7 +757,6 @@ class ChatWindow:
         C.set("media.library", self.library_var.get().strip())
         if self.tmdb_var.get().strip() != C.env("TMDB_API_KEY"): C.set_env("TMDB_API_KEY", self.tmdb_var.get().strip())
         if self.gh_var.get().strip() != C.env("GITHUB_TOKEN"): C.set_env("GITHUB_TOKEN", self.gh_var.get().strip())
-        if self.claude_var.get().strip() != C.env("ANTHROPIC_API_KEY"): C.set_env("ANTHROPIC_API_KEY", self.claude_var.get().strip())
         self.brain_label.configure(text="brain: " + brain.describe()); self.settings_msg.configure(text="Saved.")
 
     def _test_brain(self):

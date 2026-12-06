@@ -124,3 +124,31 @@ def test_unsafe_downloads_are_refused(world):
 
 def test_versions():
     assert updater.newer("0.10.0", "0.9.9") and updater.newer("v1.0", "0.99.0") and not updater.newer("9.0.0", "9.0.0")
+
+# ---------------------------------------------------------------- updating from a zip you downloaded yourself
+def test_update_from_a_zip_on_this_pc(world, tmp_path, monkeypatch):
+    inst = world.inst
+    dl = tmp_path / "Downloads"; dl.mkdir()
+    (dl / "Scarlett-9.1.0.zip").write_bytes(world.zip); (dl / "Scarlett-8.0.0.zip").write_bytes(world.zip.replace(b"9.1.0", b"8.0.0"))
+    (dl / "holiday.zip").write_bytes(b"not a zip")
+    monkeypatch.setattr(updater, "zip_places", lambda: [str(dl)])
+    found = updater.find_zip(inst)
+    assert found == (str(dl / "Scarlett-9.1.0.zip"), "9.1.0")
+    msg = updater.install_zip(None, root=inst, test=ok)                              # no path: the newest one in Downloads
+    assert "Updated from 9.0.0 to 9.1.0" in msg and updater.current_version(inst) == "9.1.0"
+    assert read(os.path.join(inst, "config", "settings.json")) == '{"user_name": "Steve"}'           # settings kept
+    assert "Always call me boss." in read(os.path.join(inst, "config", "persona.md"))                # your edit kept
+    assert "already on 9.1.0" in updater.install_zip(str(dl / "Scarlett-9.1.0.zip"), root=inst, test=ok)
+    assert updater.find_zip(inst) is None
+    updater.rollback(inst); assert updater.current_version(inst) == "9.0.0"                          # and undo works the same
+
+def test_a_zip_that_isnt_scarlett_is_refused(world, tmp_path):
+    bad = tmp_path / "Scarlett-9.9.9.zip"
+    with zipfile.ZipFile(bad, "w") as z: z.writestr("readme.txt", "hi")
+    with pytest.raises(updater.UpdateError): updater.install_zip(str(bad), root=world.inst, test=ok)
+    with pytest.raises(updater.UpdateError): updater.install_zip(str(tmp_path / "missing.zip"), root=world.inst, test=ok)
+
+def test_a_zip_that_fails_its_self_test_is_rolled_back(world, tmp_path):
+    z = tmp_path / "Scarlett-9.1.0.zip"; z.write_bytes(world.zip)
+    msg = updater.install_zip(str(z), root=world.inst, test=lambda root: (False, "boom"))
+    assert "put 9.0.0 back" in msg and updater.current_version(world.inst) == "9.0.0"

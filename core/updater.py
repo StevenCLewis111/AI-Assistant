@@ -15,7 +15,7 @@ every file as it was installed).
 
 Releases: https://github.com/<updates.repo>/releases. A private repo needs GITHUB_TOKEN in config/.env.
 """
-import os, sys, json, time, shutil, hashlib, zipfile, tempfile, subprocess, urllib.request, urllib.error
+import os, re, sys, json, time, shutil, hashlib, zipfile, tempfile, subprocess, urllib.request, urllib.error
 import config as C, logs
 
 log = logs.get(__name__)
@@ -211,7 +211,7 @@ def pip_install(root=None):
     return r.returncode == 0, (r.stdout + r.stderr)[-1500:]
 
 def install(info=None, say=None, root=None, test=self_test):
-    """the whole update: download, unpack, back up, put in place, add-ons, self-test (and roll back if it fails)"""
+    """the whole update from GitHub: download, unpack, back up, put in place, add-ons, self-test (and roll back if it fails)"""
     say = say or (lambda t: None); root = root or C.APP
     info = info or check(root)
     if not info["newer"]: return f"Already up to date (version {info['current']})."
@@ -221,17 +221,71 @@ def install(info=None, say=None, root=None, test=self_test):
     try:
         zp = os.path.join(tmp, "update.zip")
         with open(zp, "wb") as f: f.write(data)
-        with zipfile.ZipFile(zp) as z:
-            for n in z.namelist():
-                if n.startswith("/") or ".." in n.replace("\\", "/").split("/"): raise UpdateError("The download has unsafe file names.")
-            z.extractall(os.path.join(tmp, "x"))
-        new_root = _app_root(os.path.join(tmp, "x"))
-        if current_version(new_root).lstrip("vV") != info["latest"]:
-            raise UpdateError(f"The download says it's {current_version(new_root)}, not {info['latest']}.")
-        old_req = open(os.path.join(root, "requirements.txt"), "rb").read() if os.path.exists(os.path.join(root, "requirements.txt")) else b""
-        rep = apply(new_root, root, say)
+        return _install_zip(zp, tmp, root, say, test, expect=info["latest"])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+# ---------------------------------------------------------------- updating from a zip on this PC (no GitHub needed)
+LOCAL_ZIP = re.compile(r"^Scarlett[-_ ]v?(\d+(?:\.\d+)+)(?:\s*\(\d+\))?\.zip$", re.I)
+
+def zip_version(path):
+    """the version inside a Scarlett zip (from its VERSION file), or None if it isn't one"""
+    try:
+        with zipfile.ZipFile(path) as z:
+            for n in z.namelist():
+                parts = n.replace("\\", "/").split("/")
+                if parts[-1] == "VERSION" and len(parts) <= 3:
+                    return z.read(n).decode("utf-8", "replace").strip().lstrip("vV") or None
+    except (OSError, zipfile.BadZipFile): return None
+    return None
+
+def zip_places():
+    """where a downloaded Scarlett zip usually ends up: Downloads, the Desktop, and the folder Scarlett lives in"""
+    home = os.path.expanduser("~")
+    return [os.path.join(home, "Downloads"), os.path.join(home, "Desktop"), os.path.dirname(C.APP)]
+
+def find_zip(root=None):
+    """the newest Scarlett-x.y.z.zip in Downloads / Desktop / next to Scarlett that's newer than this one: (path, version) or None"""
+    cur, best = current_version(root or C.APP), None
+    for d in zip_places():
+        try: names = os.listdir(d)
+        except OSError: continue
+        for n in names:
+            if not LOCAL_ZIP.match(n): continue
+            p = os.path.join(d, n); v = zip_version(p)
+            if v and newer(v, cur) and (not best or newer(v, best[1])): best = (p, v)
+    return best
+
+def install_zip(path=None, say=None, root=None, test=self_test):
+    """update from a Scarlett zip on this PC (the newest one in Downloads when no path is given): unzip, back up, replace her
+    files, add-ons, self-test, and go back automatically if the test fails. Settings, keys, history and your edits stay."""
+    say = say or (lambda t: None); root = root or C.APP
+    if not path:
+        found = find_zip(root)
+        if not found: raise UpdateError(f"I didn't find a Scarlett zip newer than {current_version(root)} in Downloads, on the Desktop "
+                                        f"or next to my folder ({os.path.dirname(C.APP)}).")
+        path = found[0]
+    path = os.path.abspath(os.path.expanduser(str(path).strip().strip('"')))
+    if not os.path.isfile(path): raise UpdateError(f"There's no file at {path}.")
+    v = zip_version(path)
+    if not v: raise UpdateError(f"{os.path.basename(path)} doesn't look like a Scarlett version (no VERSION file inside).")
+    cur = current_version(root)
+    if not newer(v, cur): return f"{os.path.basename(path)} is version {v}, and I'm already on {cur}, so there's nothing to install."
+    say(f"unpacking {os.path.basename(path)}…")
+    tmp = tempfile.mkdtemp(prefix="scarlett-update-")
+    try: return _install_zip(path, tmp, root, say, test, expect=v)
+    finally: shutil.rmtree(tmp, ignore_errors=True)
+
+def _install_zip(zp, tmp, root, say, test, expect):
+    with zipfile.ZipFile(zp) as z:
+        for n in z.namelist():
+            if n.startswith("/") or ".." in n.replace("\\", "/").split("/") or ":" in n: raise UpdateError("The zip has unsafe file names.")
+        z.extractall(os.path.join(tmp, "x"))
+    new_root = _app_root(os.path.join(tmp, "x"))
+    if current_version(new_root).lstrip("vV") != expect:
+        raise UpdateError(f"The zip says it's {current_version(new_root)}, not {expect}.")
+    old_req = open(os.path.join(root, "requirements.txt"), "rb").read() if os.path.exists(os.path.join(root, "requirements.txt")) else b""
+    rep = apply(new_root, root, say)
     notes = []
     if os.path.exists(os.path.join(root, "requirements.txt")) and open(os.path.join(root, "requirements.txt"), "rb").read() != old_req:
         say("installing new add-ons…"); ok, out = pip_install(root)
@@ -240,7 +294,7 @@ def install(info=None, say=None, root=None, test=self_test):
     ok, out = test(root)
     if not ok:
         log.error("self-test failed after update:\n%s", out); rollback(root)
-        return f"Version {info['latest']} didn't pass its self-test, so I put {rep['from']} back. Nothing else changed. (Details in the log.)"
+        return f"Version {expect} didn't pass its self-test, so I put {rep['from']} back. Nothing else changed. (Details in the log.)"
     C.set("updates.available", "")
     msg = f"Updated from {rep['from']} to {rep['to']}: {len(rep['updated'])} files updated, {len(rep['added'])} added."
     if rep["kept_yours"]: msg += " I kept your own edits to " + ", ".join(rep["kept_yours"]) + " (the new versions are saved next to them as .new)."

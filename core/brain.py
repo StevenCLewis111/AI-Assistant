@@ -25,7 +25,13 @@ def stop(): _stop["now"] = True          # the Stop button: the current answer e
 def describe():
     e = C.get("brain.engine")
     return {"ollama": f"{C.get('brain.model')} on this PC (Ollama)", "llama": "llama-server (local)",
-            "openai": "OpenAI-compatible service", "anthropic": f"Claude ({C.get('brain.cloud_model') or 'claude-sonnet-5-5'})"}.get(e, e)
+            "openai": "OpenAI-compatible service", "anthropic": f"Claude ({C.get('brain.cloud_model') or 'claude-sonnet-5-5'}" + _acct() + ")"}.get(e, e)
+
+def _acct():
+    try:
+        import accounts; a = accounts.active()
+        return f", {a['name']}" if a and len(accounts.all()) > 1 else ""
+    except Exception: return ""
 
 def _endpoint():
     e = C.get("brain.engine")
@@ -37,12 +43,51 @@ def _endpoint():
     if e == "openai": return C.get("brain.url").rstrip("/"), C.env("OPENAI_API_KEY")
     raise BrainError(f"Unknown engine {e!r} (settings brain.engine)")
 
+# ---------------------------------------------------------------- models that think out loud
+# Some local brains (Qwen3 "thinking" models) always reason before answering, even when told not to, and their reasoning
+# arrives in the answer with only a closing </think> tag. Each model is checked once and remembered (brain.think_mode):
+#   none      doesn't think out loud: answers stream straight to the screen
+#   separate  thinks anyway: Ollama is asked to hand the thinking over separately, so the answer stays clean
+#   hold      thinks and leaks it even so: the answer is held back until the thinking is over, then shown
+def model_name():
+    return (C.get("brain.model") or "") if C.get("brain.engine") in ("ollama", "llama") else ""
+
+def think_mode():
+    m = model_name()
+    if not m: return "none"
+    return (C.get("brain.think_mode") or {}).get(m, "unknown")
+
+def learn_think(leaked):
+    """after an answer: did the reasoning leak into it (an orphan </think>)?"""
+    m = model_name()
+    if not m: return
+    modes = dict(C.get("brain.think_mode") or {}); now = modes.get(m, "unknown")
+    new = ("separate" if now == "unknown" and C.get("brain.engine") == "ollama" else "hold") if leaked else (now if now != "unknown" else "none")
+    if new != now:
+        modes[m] = new; C.set("brain.think_mode", modes); log.info("brain %s thinks out loud: %s", m, new)
+
+CRASHED = re.compile(r"forcibly closed|connection reset|EOF|broken pipe|runner process has terminated|out of memory|CUDA error|"
+                     r"llama runner|signal: killed|exit status", re.I)
+
 def chat(messages, tools=None):
     _stop["now"] = False
     e = C.get("brain.engine")
-    if e == "anthropic": yield from _anthropic(messages, tools)
-    elif e == "ollama": yield from _ollama(messages, tools)
-    else: yield from _openai(messages, tools)
+    if e == "anthropic": yield from _anthropic(messages, tools); return
+    for attempt in (1, 2):                      # a local brain that falls over (usually out of graphics memory) gets one more go
+        started = False
+        try:
+            for ev in (_ollama(messages, tools) if e == "ollama" else _openai(messages, tools)):
+                started = True; yield ev
+            return
+        except BrainError as err:
+            if attempt == 2 or started or not CRASHED.search(str(err)): 
+                if CRASHED.search(str(err)):
+                    raise BrainError("My brain crashed on the PC (Ollama stopped mid-answer). That's usually the graphics card running "
+                                     "out of memory: try /clear for a fresh start, close other big programs or games, or pick a "
+                                     "smaller model in Settings. (" + str(err)[:160] + ")") from None
+                raise
+            log.warning("the brain crashed, trying once more: %s", err)
+            import time; time.sleep(2)
 
 # ---------------------------------------------------------------- Ollama, spoken to directly
 # (its OpenAI-style door can't set how much it reads at once: by default only 2-4 thousand tokens, and it silently drops
@@ -74,6 +119,7 @@ def parse_ollama_stream(lines):
         except ValueError: continue
         if obj.get("error"): raise BrainError("The brain said: " + str(obj["error"])[:300])
         msg = obj.get("message") or {}
+        if msg.get("thinking"): yield "thinking", msg["thinking"]          # kept off the screen
         if msg.get("content"): yield "text", msg["content"]
         for c in msg.get("tool_calls") or []:
             fn = c.get("function") or {}; args = fn.get("arguments")
@@ -90,9 +136,9 @@ def _ollama(messages, tools):
     base, _ = _endpoint()
     base = re.sub(r"/v1/?$", "", base)
     body = {"model": C.get("brain.model") or "llama3.2:3b", "messages": to_ollama(messages), "stream": True,
-            "think": bool(C.get("brain.thinking", False)),
-            "options": {"num_ctx": int(C.get("brain.context", 12288)), "temperature": C.get("brain.temperature", 0.6),
-                        "num_predict": C.get("brain.max_tokens", 1024)}}
+            "think": bool(C.get("brain.thinking", False)) or think_mode() == "separate",
+            "options": {"num_ctx": int(C.get("brain.context", 8192)), "temperature": C.get("brain.temperature", 0.6),
+                        "num_predict": C.get("brain.max_tokens", 2048)}}
     if tools: body["tools"] = tools
     log.debug("request to %s: %s", base, json.dumps(body)[:4000])
     try: resp = _post_stream(base + "/api/chat", body, {})
@@ -150,7 +196,7 @@ def parse_openai_stream(chunks):
 def _openai(messages, tools):
     base, key = _endpoint()
     body = {"model": C.get("brain.model") or "local", "messages": messages, "stream": True,
-            "temperature": C.get("brain.temperature", 0.6), "max_tokens": C.get("brain.max_tokens", 1024)}
+            "temperature": C.get("brain.temperature", 0.6), "max_tokens": C.get("brain.max_tokens", 2048)}
     if tools: body["tools"] = tools
     if C.get("brain.engine") == "llama" and not C.get("brain.thinking", False):
         body["chat_template_kwargs"] = {"enable_thinking": False}     # thinking models answer straight away (much faster on the A380)
@@ -182,10 +228,11 @@ def to_anthropic(messages, tools):
     return system, out, atools
 
 def _anthropic(messages, tools):
-    key = C.env("ANTHROPIC_API_KEY")
-    if not key: raise BrainError("No ANTHROPIC_API_KEY in config/.env")
+    import accounts
+    key = accounts.key()
+    if not key: raise BrainError("There's no Claude account yet: Settings > Claude account > Add account (or pick another brain).")
     system, msgs, atools = to_anthropic(messages, tools)
-    body = {"model": C.get("brain.cloud_model") or "claude-sonnet-5-5", "max_tokens": max(2048, C.get("brain.max_tokens", 1024)),
+    body = {"model": C.get("brain.cloud_model") or "claude-sonnet-5-5", "max_tokens": max(2048, C.get("brain.max_tokens", 2048)),
             "system": system, "messages": msgs, "stream": True, "temperature": C.get("brain.temperature", 0.6)}
     if atools: body["tools"] = atools
     resp = _post_stream("https://api.anthropic.com/v1/messages", body, {"x-api-key": key, "anthropic-version": "2023-06-01"})
@@ -214,8 +261,9 @@ def _anthropic(messages, tools):
 
 def anthropic_look(image_b64, question):
     """Claude looks at a picture (JPEG, base64) and answers"""
-    key = C.env("ANTHROPIC_API_KEY")
-    if not key: raise BrainError("No ANTHROPIC_API_KEY in config/.env")
+    import accounts
+    key = accounts.key()
+    if not key: raise BrainError("There's no Claude account yet: Settings > Claude account > Add account (or pick another brain).")
     body = {"model": C.get("brain.cloud_model") or "claude-sonnet-5-5", "max_tokens": 1500,
             "messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
                                                       {"type": "text", "text": question}]}]}

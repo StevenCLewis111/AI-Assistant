@@ -34,7 +34,13 @@ DEFAULTS = {
         "ollama_url": "http://127.0.0.1:11434/v1",
         "temperature": 0.6,
         "thinking": False,                                 # let Qwen think step by step before answering (smarter, much slower)
-        "max_tokens": 1024,
+        "max_tokens": 2048,                                # room for an answer (thinking brains need it to get to the point)
+        "context": 8192,                                   # how much conversation the local brain holds (older turns are condensed)
+        "low_memory": True,                                # Ollama: one model at a time + a compressed conversation (local_ai.py)
+    },
+    "claude": {
+        "accounts": [],                                    # [{"name": "Personal", "key": "ANTHROPIC_KEY_PERSONAL"}]: keys live in config/.env
+        "active": "",                                      # which account Claude-as-her-brain uses
     },
     "tools": {
         "access": "everything",                            # everything (all drives, except Windows' system folders) | listed
@@ -93,7 +99,7 @@ DEFAULTS = {
         "use_gpu": True,                                   # encode video on the Intel Arc graphics card (Quick Sync) when it can
         "ffmpeg": "",                                      # your own ffmpeg.exe; empty = the bundled one (imageio-ffmpeg)
     },
-    "history_turns": 16,                                   # recent messages the brain sees
+    "history_turns": 6,                                    # recent messages the brain sees in full (older ones are condensed into notes)
     "debug": False,
 }
 
@@ -113,6 +119,17 @@ def _upgrade(d):
         if (d.get("brain") or {}).get("model") in (None, "llama3.2:3b"): d.setdefault("brain", {})["model"] = "qwen3:4b"
         if (d.get("tools") or {}).get("max_tool_rounds", 10) < 10: d["tools"]["max_tool_rounds"] = 10
         done.append("brain-qwen3")
+    if "low-memory" not in done:                     # 12k of conversation was more than a 6 GB card could hold beside the brain
+        b = d.setdefault("brain", {})
+        if int(b.get("context") or 8192) > 8192: b["context"] = 8192
+        done.append("low-memory")
+    if "answer-room" not in done:                    # 1024 cut thinking brains off before they got to the skill
+        b = d.setdefault("brain", {})
+        if int(b.get("max_tokens") or 2048) < 2048: b["max_tokens"] = 2048
+        done.append("answer-room")
+    if "condensed-history" not in done:              # older turns are condensed now, so she needs far fewer in full
+        if d.get("history_turns", 16) > 6: d["history_turns"] = 6
+        done.append("condensed-history")
     return d
 
 def load():

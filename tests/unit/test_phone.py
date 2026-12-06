@@ -50,7 +50,8 @@ def test_streamed_answer(phone, monkeypatch):
     monkeypatch.setattr(brain, "chat", fake)
     heard = []; phone_server.listeners.append(lambda q, a: heard.append((q, a)))
     lines = [json.loads(l) for l in call(phone + "/api/chat", {"text": "time?"}, C.get("phone.token"))]
-    assert [l["type"] for l in lines] == ["tool", "result", "text", "text", "done"] and lines[-1]["text"] == "It's noon."
+    assert [t for t in (l["type"] for l in lines) if t != "text"] == ["tool", "result", "done"] and lines[-1]["text"] == "It's noon."
+    assert "".join(l["text"] for l in lines if l["type"] == "text") == "It's noon."
     assert heard == [("time?", "It's noon.")]; phone_server.listeners.clear()
 
 def test_slash_commands_work_from_the_phone(phone):

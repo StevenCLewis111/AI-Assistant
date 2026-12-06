@@ -99,6 +99,7 @@ async function send(text) {
   addMsg("user", text + sending.map((f) => "\n📎 " + f.name).join("")); caption("“" + text + "”");
   const bot = addMsg("bot", ""); const body = bot.querySelector(".body");
   setState("think", "thinking…");
+  const talk = talker();                                                    // she reads it out as she writes it
   let answer = "", usedTool = false, failed = false;
   try {
     const r = await api("/api/chat", { text, attachments: sending.map((f) => f.path) });
@@ -114,7 +115,7 @@ async function send(text) {
         if (!line.trim()) continue;
         const ev = JSON.parse(line);
         if (ev.type === "text") {
-          body.textContent += ev.text; caption(body.textContent); setState("speak", "answering…"); scroll();
+          body.textContent += ev.text; caption(body.textContent); setState("speak", "answering…"); scroll(); talk.feed(ev.text);
           if (prefs.speak && window.speechSynthesis) Avatar.setState("think"); else Avatar.speaking(true);   // her lips move with the voice when it's on
         }
         else if (ev.type === "tool") { toolLine(bot, ev); usedTool = true; setState("think", "using " + ev.name + "…"); Avatar.setState("work"); }
@@ -131,7 +132,7 @@ async function send(text) {
   } finally {
     busy = false; $("send").disabled = false; scroll(); Avatar.speaking(false);
     if (usedTool && !failed && answer) Avatar.setState("happy");
-    if (answer) speak(answer);
+    talk.finish();
   }
 }
 
@@ -217,6 +218,49 @@ if (window.speechSynthesis) { fillVoices(); speechSynthesis.onvoiceschanged = fi
 function speakable(t) {
   return t.replace(/```[\s\S]*?```/g, " (code on screen) ").replace(/[*_#`>|]/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
           .replace(/https?:\/\/\S+/g, "a link").replace(/\s+/g, " ").trim();
+}
+// she talks while she types: each sentence is spoken as soon as it's complete (the phone queues them, so no gaps)
+const SENTENCE_END = /(?<!\be\.g|\bi\.e|\bMrs?|\bMs|\bDr|\bvs|\bSt)[.!?…:;]+["')\]]*(?=\s)|\n+/;
+function talker() {
+  if (!prefs.speak || !window.speechSynthesis) return { feed() {}, finish() {} };
+  speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));                  // phones only allow speech started from a tap: this is it
+  let buf = "", raw = "", inCode = false, said = 0, ended = 0, finished = false;
+  const out = (t) => {
+    const words = speakable(t).replace(/\[Skills I used for this:[^\]]*\]/g, " ").replace(/^\s*(?:[-•▸]|\d+[.)])\s+/gm, "").trim();
+    if (!/\w/.test(words)) return;
+    said++;
+    const u = new SpeechSynthesisUtterance(words);
+    const v = voices().find((x) => x.name === prefs.voice); if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = prefs.rate;
+    u.onstart = () => { setState("speak", "speaking…"); Avatar.speaking(true); };
+    u.onboundary = () => Avatar.pulse();
+    u.onend = u.onerror = () => { ended++; if (finished && ended >= said) done(); };
+    speechSynthesis.speak(u);
+  };
+  const done = () => { Avatar.speaking(false); if (document.querySelector(".dot.error")) return; setState("idle", "ready"); if (prefs.convo && SR && window.isSecureContext) setTimeout(listen, 250); };
+  const take = (final) => {
+    for (;;) {
+      const m = buf.match(SENTENCE_END);
+      if (m) { out(buf.slice(0, m.index + m[0].length)); buf = buf.slice(m.index + m[0].length); continue; }
+      if (buf.length > 220) { const cut = Math.max(buf.lastIndexOf(", ", 220), buf.lastIndexOf(" ", 220)); if (cut > 40) { out(buf.slice(0, cut + 1)); buf = buf.slice(cut + 1); continue; } }
+      break;
+    }
+    if (final && buf.trim()) { out(buf); buf = ""; }
+  };
+  return {
+    feed(piece) {
+      raw += piece;
+      for (;;) {                                                            // code blocks stay on screen, not in her mouth
+        const i = raw.indexOf("```");
+        if (inCode) { if (i < 0) { raw = raw.endsWith("`") ? raw.slice(-2) : ""; break; } raw = raw.slice(i + 3); inCode = false; continue; }
+        if (i >= 0) { buf += raw.slice(0, i) + " (code on screen).\n"; raw = raw.slice(i + 3); inCode = true; continue; }
+        const keep = raw.length - raw.replace(/`+$/, "").length; buf += raw.slice(0, raw.length - keep); raw = raw.slice(raw.length - keep); break;
+      }
+      take(false);
+    },
+    finish() { if (!inCode) buf += raw; raw = ""; take(true); finished = true; if (said && ended >= said) done(); },
+  };
 }
 function speak(text) {
   if (!prefs.speak || !window.speechSynthesis) return;

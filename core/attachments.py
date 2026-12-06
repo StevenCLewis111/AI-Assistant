@@ -54,7 +54,7 @@ def look(path, question="", on_status=None):
     """what's in the picture (an answer to `question`, or a description)"""
     q = question.strip() or "Describe this picture in detail: what and who is in it, any text in it, and anything notable."
     img = base64.b64encode(_jpeg(path)).decode()
-    if C.get("brain.engine") == "anthropic" and C.env("ANTHROPIC_API_KEY"):
+    if C.get("brain.engine") == "anthropic" and __import__("accounts").key():
         import brain
         return brain.anthropic_look(img, q)
     import local_ai

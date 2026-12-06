@@ -2,6 +2,79 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.12.8 (2026-12-06)
+
+- **New: check names without changing anything.** "Look in F:\Videos\Series\Cartoons\Family and tell me which ones don't
+  follow Show\Show Season 1\Show S01E01" lists, show by show, what doesn't match: season folders and episodes named
+  differently (with an example of what they should be), episodes not in a season folder, files with no episode number she
+  can read, and show folder names that could be cleaner. Nothing is renamed; ask her to fix them afterwards.
+- **No more "Sorry, I got tangled up" when she'd already worked it out.** If her thinking runs out of room after she's
+  decided which skill to use, she now uses it with the folder from your message instead of giving up. (Anything that
+  changes files still shows you the plan and asks first.)
+- More room for each answer (2,048 instead of 1,024), so thinking brains reach the point instead of being cut off.
+
+## 0.12.7 (2026-12-06)
+
+- **Uses much less graphics memory (free).** She starts Ollama with three settings: one brain in memory at a time (her
+  picture-reading model swaps in and out instead of crowding her brain), a leaner way of reading the conversation, and the
+  conversation kept compressed in about half the memory. She restarts Ollama once to switch them on and saves them for your
+  Windows account so the Ollama app uses them after a reboot too. She also holds 8,000 words' worth of conversation instead
+  of 12,000, which is plenty now that older messages are condensed. (Settings file: brain.low_memory false turns it off.)
+- **Claude accounts.** Settings > Claude account: **Sign in to Claude** opens the Claude Console so you can log in to any of
+  your accounts and make a key, **Add account…** checks the key with Claude before saving it under a name, and you switch
+  with one click (or ask: "use my work Claude account"). Keys stay in config/.env on this PC. Anthropic doesn't allow apps
+  like Scarlett to use a claude.ai Pro/Max login, so it's a Console key (pay per use).
+
+## 0.12.6 (2026-12-06)
+
+- **Big jobs are done one step at a time.** Ask for several things at once ("find what's missing, fix the names, move the
+  pictures to F:\delete") and she writes a short plan, shows it, then does each step on its own with only what that step
+  needs. A small brain no longer loses track or runs out of memory halfway.
+- **She keeps the conversation short.** She sees your last few messages in full; anything older is condensed into short
+  notes (what you asked, what she did, the folder you're working in). Much less memory, far fewer crashes.
+- **Her thinking stays hidden, even when it has no tags.** Some brains reason in plain text ("Okay, let me figure out what
+  the user wants…"). She now spots that, hides it, and asks herself for a straight answer instead.
+- **Episodes in parts:** "306a" / "306b" become "S03E06 Part 1" / "Part 2" instead of being skipped as a clash. Show names
+  with punctuation ("Ed Edd N' Eddy") are understood inside file names. She lists exactly which files she left alone.
+- **New: move_extras_out.** "Put the pictures, .nfo files and metadata folders from Family in F:\delete" moves them out
+  (same layout inside, nothing deleted, undo puts them back).
+- **Update from a zip.** Download a Scarlett-x.y.z.zip and say "update from the zip" (or Settings > Updates > Install from
+  zip…). She finds the newest one in Downloads, unzips it, replaces her files, tests herself and restarts; settings, keys,
+  history and your own edits stay, and "Undo last update" works the same. She also tells you at start-up when a newer zip is
+  waiting in Downloads.
+
+## 0.12.5 (2026-12-06)
+
+- **Her thinking stays private.** Some brains (Qwen3) reason to themselves before answering and it was being shown, and
+  read out, as her answer. Now it's hidden. She checks each brain once and remembers how it behaves.
+- **No more false "Hold on: I hadn't actually done that yet".** Her reasoning used words like "renamed", which made her
+  think she'd claimed something she hadn't done, so she started over.
+- **Fewer brain crashes.** Her old reasoning was being sent back with every message until the graphics card ran out of
+  memory. It's gone from her history now, long old answers are shortened, and if Ollama does fall over she tries once
+  more and then explains what to do instead of showing a raw error.
+- **New: name seasons and episodes in one go.** "Name the season folders and episodes in F:\Videos\Series\Cartoons\Family"
+  makes every season folder "<Show> Season 1" and every episode "<Show> S01E01" (subtitles follow), across a whole folder
+  of shows, one show, or one season. One "Allow this?" with the full list, and "undo that" puts every name back.
+
+## 0.12.4 (2026-12-06)
+
+- **She talks while she types.** Each sentence is read out the moment it's written, instead of waiting for the whole
+  answer, on the PC and on the phone. The next sentence is ready while she's still saying the last one, so there are no gaps.
+- If her voice is on but can't work (the "Her voice on the PC" add-on or a voice isn't downloaded), she tells you once
+  what's missing instead of staying silent.
+- She skips code, bullet marks and link addresses when reading out, and a new question or Stop silences the old answer
+  straight away.
+
+## 0.12.3 (2026-12-06)
+
+- **You can tell her she got it wrong.** "No, that's wrong", "I meant the other folder", "put it back": she now remembers
+  which skills she used last time, on which files, and what they said, so she knows what you're talking about. She says
+  what she got wrong, undoes it (renames too), and redoes it your way, or asks one short question if it isn't clear.
+- Lasting corrections stick: when you tell her how you like things named or where things go, she saves it (remember or a
+  sorting rule) and follows it from then on.
+- Follow-ups work: "now do the same for Music" or "no, the mkv one" no longer lose the skills from your last request.
+- Before changing files on a vague request she looks first and says in one line what she'll do.
+
 ## 0.12.2 (2026-12-05)
 
 - **Publishing to GitHub works from Settings**: Settings > GitHub has a box for a GitHub token and a **Publish this version**

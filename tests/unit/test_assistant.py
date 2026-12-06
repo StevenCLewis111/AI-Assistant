@@ -16,7 +16,8 @@ def test_tool_then_answer():
                               [("text", "It is "), ("text", "noon."), ("done", "stop")]])
     events = list(assistant.respond("what time is it?", brain_chat=chat))
     kinds = [k for k, _ in events]
-    assert kinds == ["tool", "result", "text", "text", "done"] and events[-1][1] == "It is noon."
+    assert [k for k in kinds if k != "text"] == ["tool", "result", "done"] and events[-1][1] == "It is noon."     # (a short answer shows in one piece)
+    assert "".join(v for k, v in events if k == "text") == "It is noon."
     assert calls[1][-1]["role"] == "tool" and calls[1][-1]["content"].startswith("It's")
     assert [m["role"] for m in history.recent(10)] == ["user", "assistant"]
 

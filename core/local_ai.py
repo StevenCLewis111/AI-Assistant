@@ -39,6 +39,53 @@ def find_exe():
         if os.path.exists(p): return p
     return None
 
+# ---------------------------------------------------------------- using less graphics memory (free)
+# The A380 has 6 GB. These Ollama settings stop her crashing when it fills up:
+#   OLLAMA_MAX_LOADED_MODELS=1   only one brain in memory at a time (her picture-reading model swaps in and out)
+#   OLLAMA_FLASH_ATTENTION=1     a leaner way of working through the conversation
+#   OLLAMA_KV_CACHE_TYPE=q8_0    keeps the conversation in about half the memory, with barely any difference in answers
+# (settings brain.low_memory: false turns them off; anything you've set yourself in Windows wins)
+LOW_MEMORY = {"OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0"}
+
+def memory_env():
+    """the Ollama settings to use: the low-memory ones, unless switched off or you've set your own"""
+    if not C.get("brain.low_memory", True): return {}
+    return {k: v for k, v in LOW_MEMORY.items() if not os.environ.get(k)}
+
+def _signature():
+    return ";".join(f"{k}={v}" for k, v in sorted(memory_env().items()))
+
+def remember_for_windows():
+    """save the settings for your Windows account too, so the Ollama app that starts at log-on uses them as well"""
+    if sys.platform != "win32": return
+    for k, v in memory_env().items():
+        try: subprocess.run(["setx", k, v], capture_output=True, timeout=20, creationflags=0x08000000)
+        except (OSError, subprocess.SubprocessError) as e: log.warning("setx %s: %s", k, e)
+
+def stop_ollama(wait=15):
+    """close Ollama (the app in the tray and its server) so it can start again with new settings"""
+    if sys.platform == "win32":
+        for name in ("ollama app.exe", "ollama.exe"):
+            subprocess.run(["taskkill", "/F", "/IM", name], capture_output=True, creationflags=0x08000000)
+    else:
+        subprocess.run(["pkill", "-f", "ollama serve"], capture_output=True)
+    t0 = time.time()
+    while running() and time.time() - t0 < wait: time.sleep(0.5)
+    return not running()
+
+def apply_memory_settings(on_status=None):
+    """once (and whenever the settings change): make sure Ollama runs with the low-memory settings, restarting it if needed"""
+    sig = _signature()
+    if C.get("brain.memory_applied") == sig: return False
+    say = on_status or (lambda t: None)
+    if sig: remember_for_windows()
+    if running():
+        say("restarting Ollama to use less graphics memory (once)…")
+        if not stop_ollama(): log.warning("couldn't close Ollama to apply the memory settings"); return False
+    start()
+    C.set("brain.memory_applied", sig); log.info("Ollama memory settings: %s", sig or "(Ollama's own)")
+    return True
+
 def start(wait=30):
     """start Ollama's server in the background (normally the Ollama app already does this at log-on)"""
     if running(): return True
@@ -46,7 +93,7 @@ def start(wait=30):
     if not exe:
         raise NotInstalled("Ollama isn't installed. Get it from ollama.com (Windows download), install it, then press Test the brain.")
     log.info("starting %s serve", exe)
-    subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, **memory_env()),
                      creationflags=0x08000000 if sys.platform == "win32" else 0)
     t0 = time.time()
     while time.time() - t0 < wait:
@@ -74,7 +121,8 @@ def pull(model, on_status=None):
 def ensure(on_status=None):
     """everything the local brain needs, ready: Ollama running and the chosen model downloaded"""
     say = on_status or (lambda t: None)
-    if not running(): say("starting Ollama…"); start()
+    if not running(): say("starting Ollama…")
+    if not apply_memory_settings(say) and not running(): start()
     model = C.get("brain.model") or "llama3.2:3b"
     if not has(model): say(f"downloading {model} (first time only)…"); pull(model, say)
     return f"{model} ready"

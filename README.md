@@ -6,7 +6,7 @@ you choose. It's its own app: other apps, Instant Easel included, are just thing
 
 It also comes with a **phone app** for your Samsung: talk to her and have her do things on the PC from anywhere.
 
-**Get her:** download the newest `Scarlett-x.y.z.zip` from the [Releases page](https://github.com/StevenCLewis111/AI-Assistant/releases/latest). After that she updates herself.
+**Get her:** download the newest `Scarlett-x.y.z.zip` from the [Releases page](https://github.com/StevenCLewis111/AI-Assistant/releases/latest). After that she updates herself, from GitHub or from a newer `Scarlett-x.y.z.zip` you've downloaded ("update from the zip").
 
 This is **version 0.7 = Stages 1–3 + the phone app + tidying files, your movie/TV library, her full-body avatar, publishing to GitHub and converting files** (see [CHANGELOG.md](CHANGELOG.md)) of the build plan: the foundations, the brain and the chat window.
 Voice, memory and the avatar come next. To rename her, change `assistant_name` in `config/settings.json`.

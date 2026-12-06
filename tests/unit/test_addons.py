@@ -72,4 +72,4 @@ def test_fun_skills(monkeypatch):
 
 def test_voice_text_is_cleaned_for_speaking():
     import voice
-    assert voice.clean("**Hi** see [the docs](https://x.y) or https://a.b\n```code```") == "Hi  see the docs or a link"
+    assert voice.clean("**Hi** see [the docs](https://x.y) or https://a.b\n```code```") == "Hi see the docs or a link"
