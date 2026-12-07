@@ -38,7 +38,7 @@ CATALOG = [
       kind="pip", pkgs=["qrcode"], mods=["qrcode"]),
     A(id="media", group="Essentials", name="Movie & TV name reader", about="Reads names like Show.S02E05.1080p.mkv for tidying.", size="2 MB",
       kind="pip", pkgs=["guessit"], mods=["guessit"]),
-    A(id="musictags", group="Essentials", name="Music tags & Recycle Bin", about="Tidy media reads and fixes song tags, and recycles originals.",
+    A(id="musictags", group="Essentials", name="Music tags & Recycle Bin", about="Tidying music reads and fixes song tags; converted originals go to the Recycle Bin.",
       size="2 MB", kind="pip", pkgs=["mutagen", "send2trash"], mods=["mutagen", "send2trash"]),
     A(id="docs", group="Essentials", name="PDF & Word reader", about="She can read PDFs and Word documents you give her.", size="3 MB",
       kind="pip", pkgs=["pypdf", "python-docx"], mods=["pypdf", "docx"]),
@@ -47,9 +47,9 @@ CATALOG = [
     # ------------------------------------------------------------ Brain
     A(id="ollama", group="Brain", name="Ollama", about="Runs her brain on your PC, free and private. Needed for the brains below.",
       size="1 GB", kind="winget", winget="Ollama.Ollama", check="ollama"),
-    A(id="llama3.2", group="Brain", name="Llama 3.2 (3B): quick", about="Her default brain. Fast on your PC.", size="2 GB",
+    A(id="llama3.2", group="Brain", name="Llama 3.2 (3B): quick", about="Fast, but weaker at using her skills than Qwen 3.", size="2 GB",
       kind="model", model="llama3.2:3b"),
-    A(id="qwen3", group="Brain", name="Qwen 3 (4B): smarter", about="Better at thinking things through and using skills; a bit slower.",
+    A(id="qwen3", group="Brain", name="Qwen 3 (4B): her brain", about="Her default brain: good at using her skills, fits your graphics card.",
       size="2.6 GB", kind="model", model="qwen3:4b"),
     A(id="gemma3", group="Brain", name="Gemma 3 (4B): her eyes", about="Looks at pictures and your screen (downloads by itself the first time you send a picture).",
       size="3.3 GB", kind="model", model="gemma3:4b"),
@@ -57,13 +57,16 @@ CATALOG = [
       size="1.7 GB", kind="model", model="moondream"),
     # ------------------------------------------------------------ Voice
     A(id="voice", group="Voice", name="Her voice on the PC", about="Scarlett reads her answers out loud on the PC (Piper, offline).",
-      size="25 MB", kind="pip", pkgs=["piper-tts"], mods=["piper"]),
+      size="25 MB", kind="pip", pkgs=["piper-tts"], mods=["piper_tts|piper"]),
     A(id="voice-amy", group="Voice", name="Voice: Amy (American)", about="A clear, friendly American voice.", size="60 MB", kind="file",
       files=["en/en_US/amy/medium/en_US-amy-medium.onnx", "en/en_US/amy/medium/en_US-amy-medium.onnx.json"]),
     A(id="voice-jenny", group="Voice", name="Voice: Jenny (British)", about="A warm British voice.", size="60 MB", kind="file",
       files=["en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium.onnx", "en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium.onnx.json"]),
     A(id="voice-hfc", group="Voice", name="Voice: HFC (American)", about="A brighter American voice.", size="60 MB", kind="file",
       files=["en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx", "en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json"]),
+    A(id="ocr", group="Media", name="Read text in videos", about="She reads title cards and end credits to tell what a "
+      "video is when its name doesn't say (RapidOCR, offline).", size="60 MB", kind="pip", pkgs=["rapidocr-onnxruntime"],
+      mods=["rapidocr_onnxruntime"]),
     A(id="ears", group="Voice", name="Talk to her on the PC", about="A 🎤 button in the chat: speak, and she writes down what you said (Whisper, offline).",
       size="250 MB", kind="pip", pkgs=["faster-whisper", "sounddevice"], mods=["faster_whisper", "sounddevice"], after="whisper"),
     # ------------------------------------------------------------ Fun skills
@@ -77,7 +80,7 @@ CATALOG = [
     # ------------------------------------------------------------ Apps
     A(id="git", group="Apps", name="Git", about="Needed to publish Scarlett to GitHub.", size="60 MB", kind="winget", winget="Git.Git", check="git"),
     A(id="tailscale", group="Apps", name="Tailscale", about="Use the phone app away from home, privately.", size="40 MB", kind="winget",
-      winget="tailscale.tailscale", check="tailscale"),
+      winget="Tailscale.Tailscale", check="tailscale"),
 ]
 BY_ID = {a.id: a for a in CATALOG}
 
@@ -99,7 +102,8 @@ def _exe(name):
 
 def status(a):
     importlib.invalidate_caches()
-    if a.kind == "pip": return "installed" if all(importlib.util.find_spec(m) for m in a.mods) else "missing"
+    if a.kind == "pip":                                     # "a|b": either name will do (a package that was renamed)
+        return "installed" if all(any(importlib.util.find_spec(x) for x in m.split("|")) for m in a.mods) else "missing"
     if a.kind == "winget": return "installed" if _exe(a.check) else "missing"
     if a.kind == "file": return "installed" if all(os.path.isfile(os.path.join(VOICES, os.path.basename(f))) for f in a.files) else "missing"
     if a.kind == "pack": return "installed" if enabled(a.id) else "missing"

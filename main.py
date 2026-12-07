@@ -9,7 +9,7 @@ Personal desktop AI assistant: chat, skills and your own scripts, with its own l
     python main.py --publish  publish this version to your GitHub repo (what publish.bat runs)
     python main.py --debug    log everything (full prompts, skill calls, timings) to logs/assistant.log and the terminal
 """
-import os, sys, argparse
+import os, sys, time, argparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for sub in ("", "core", "ui"):
@@ -80,7 +80,39 @@ def main(argv=None):
     if os.name == "nt":                                   # her own taskbar button and icon (not Python's)
         try: import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StevenCLewis.Scarlett")
         except Exception: pass
-    import chat_window; chat_window.run()
+    try:
+        import chat_window; chat_window.run()
+    except Exception:
+        start_failed()
+
+def start_failed():
+    """the window couldn't start: keep the reason in logs/crash.log, and offer to go back to the version before the update"""
+    import traceback, logging
+    why = traceback.format_exc()
+    logging.getLogger("scarlett.main").error("the window couldn't start:\n%s", why)
+    try:
+        os.makedirs(C.path("logs"), exist_ok=True)
+        with open(C.path("logs", "crash.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + why + "\n")
+    except OSError: pass
+    last = why.strip().splitlines()[-1]
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        import updater
+        r = tk.Tk(); r.withdraw()
+        if messagebox.askyesno("Scarlett couldn't start",
+                f"Something's wrong with my files, so my window couldn't open:\n\n{last}\n\n"
+                "Go back to the version I was before my last update? (Your settings, chats and notes stay.)"):
+            try:
+                msg = updater.rollback(); messagebox.showinfo(C.get("assistant_name", "Scarlett"), msg + "\n\nI'll start again now."); r.destroy(); updater.restart()
+            except Exception as e:
+                messagebox.showerror(C.get("assistant_name", "Scarlett"), f"I couldn't go back: {e}\n\nCopy a fresh Scarlett zip over my folder to fix me.")
+        else:
+            messagebox.showerror(C.get("assistant_name", "Scarlett"), f"My window couldn't open:\n\n{last}\n\nThe details are in logs\\crash.log. "
+                                             "Copying a fresh Scarlett zip over my folder fixes it.")
+        r.destroy()
+    except Exception: pass
+    sys.exit(1)
 
 def publish_now():
     """publish.bat: publish this copy to GitHub from a console window, with plain progress messages"""
@@ -94,10 +126,48 @@ def publish_now():
         print(f"\nIt didn't finish:\n{e}"); return 1
     return 0
 
+def missing_imports(root=None):
+    """modules her code imports that aren't there (e.g. a page an update removed while an older window still uses it).
+    Imports inside try/except ImportError are optional add-ons and don't count."""
+    import ast
+    root = root or os.path.dirname(os.path.abspath(__file__))
+    own = {os.path.splitext(f)[0] for d in ("core", "ui", "tools", "") for f in os.listdir(os.path.join(root, d) or root)
+           if f.endswith(".py")} | {"tools"}
+    missing = []
+    for d in ("core", "ui", "tools"):
+        for f in sorted(os.listdir(os.path.join(root, d))):
+            if not f.endswith(".py"): continue
+            path = os.path.join(root, d, f)
+            try: tree = ast.parse(open(path, encoding="utf-8").read())
+            except SyntaxError as e: missing.append(f"{d}/{f}: can't be read ({e})"); continue
+            optional = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Try) and any(isinstance(h.type, ast.Name) and h.type.id in ("ImportError", "ModuleNotFoundError", "Exception")
+                                                     or isinstance(h.type, ast.Tuple) or h.type is None for h in node.handlers):
+                    for sub in node.body:
+                        for n in ast.walk(sub): optional.add(id(n))
+            for node in ast.walk(tree):
+                if id(node) in optional: continue
+                names = []
+                if isinstance(node, ast.Import): names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    names = [node.module] + ([f"{node.module}.{a.name}" for a in node.names] if node.module == "tools" else [])
+                for n in names:
+                    top = n.split(".")[0]
+                    if n.startswith("tools."):
+                        if not os.path.exists(os.path.join(root, "tools", n.split(".")[1] + ".py")): missing.append(f"{d}/{f} needs {n}")
+                    elif top in _OWN_NAMES and top not in own: missing.append(f"{d}/{f} needs {top}.py")
+    return missing
+
+# names that are Scarlett's own files (if one of these is imported but isn't there, the install is broken)
+_OWN_NAMES = {"accounts", "addons", "assistant", "attachments", "avatar", "brain", "chat_window", "cli", "commands", "config",
+              "ears", "extras", "history", "instance", "jobs", "local_ai", "logs", "look_page", "phone_server", "publisher",
+              "router", "skin", "theme", "tidy_page", "updater", "voice"}
+
 def selftest():
-    """after an update: does every part of the new version load?"""
+    """after an update: does every part of the new version load, and is every file it uses there?"""
     import importlib, router
-    bad = list(router.FAILED)
+    bad = list(router.FAILED) + missing_imports()
     for mod in ("config", "logs", "brain", "assistant", "history", "commands", "cli", "local_ai", "phone_server", "updater", "publisher"):
         try: importlib.import_module(mod)
         except Exception as e: bad.append(f"{mod}: {e}")

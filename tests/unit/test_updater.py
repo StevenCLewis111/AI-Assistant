@@ -152,3 +152,31 @@ def test_a_zip_that_fails_its_self_test_is_rolled_back(world, tmp_path):
     z = tmp_path / "Scarlett-9.1.0.zip"; z.write_bytes(world.zip)
     msg = updater.install_zip(str(z), root=world.inst, test=lambda root: (False, "boom"))
     assert "put 9.0.0 back" in msg and updater.current_version(world.inst) == "9.0.0"
+
+# ---------------------------------------------------------------- what broke Steve's 0.12.10 update
+def test_files_copied_over_by_hand_are_not_mistaken_for_your_edits(world, tmp_path):
+    """the manifest was from 9.0.0, then a newer release was copied over by hand: those files are released ones, not edits"""
+    inst, rel = world.inst, world.rel
+    hand = os.path.join(inst, "core", "brain.py")
+    write(hand, read(hand) + "\n# 9.0.5, copied over by hand\n")                       # a released version, not an edit
+    known = {"core/brain.py": [updater.sha(hand)]}
+    write(os.path.join(rel, updater.KNOWN), json.dumps(known))
+    z = tmp_path / "Scarlett-9.1.0.zip"; z.write_bytes(zip_dir(rel))
+    msg = updater.install_zip(str(z), root=inst, test=ok)
+    assert "core/brain.py" not in msg.split("kept your own edits")[-1] if "kept your own edits" in msg else True
+    assert "# 9.1.0 change" in read(hand)                                               # it was updated
+    assert "New 9.1.0 rule." not in read(os.path.join(inst, "config", "persona.md"))    # a real edit is still kept
+    assert updater.current_version(inst) == "9.1.0"                                     # VERSION is always replaced
+
+def test_a_hand_copied_version_is_recorded_again(world):
+    inst = world.inst
+    write(os.path.join(inst, "VERSION"), "9.0.7\n")                                     # copied over by hand
+    m = updater.ensure_manifest(inst)
+    assert m["version"] == "9.0.7" and updater.load_manifest(inst)["version"] == "9.0.7"
+
+def test_selftest_catches_a_missing_page(tmp_path):
+    import shutil, main
+    app = tmp_path / "app"; shutil.copytree(C.APP, app, ignore=shutil.ignore_patterns("__pycache__", ".venv", "logs", "tests"))
+    assert main.missing_imports(str(app)) == []
+    with open(app / "ui" / "chat_window.py", "a", encoding="utf-8") as f: f.write("\ndef _old_tab():\n    from tidy_page import build\n")
+    assert main.missing_imports(str(app)) == ["ui/chat_window.py needs tidy_page.py"]

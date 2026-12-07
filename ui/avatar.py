@@ -75,6 +75,11 @@ class Helper:
             try: done(value)
             except Exception: log.exception("avatar helper answer")
 
+def _frame_ms():
+    try:
+        import speed; return speed.frame_ms()
+    except Exception: return 33
+
 class AvatarView(tk.Canvas if tk else object):
     """the animated Scarlett on a Tk canvas (about 30 frames a second; sleeps while the window is hidden).
     The JavaScript engine runs in its own thread, so the window never waits for it: if the engine can't start
@@ -113,7 +118,7 @@ class AvatarView(tk.Canvas if tk else object):
 
     def _do(self, fn, *a): self.cmds.put((fn,) + a); self.wake.set()
     def set_state(self, s): self._do("setState", s)
-    def speaking(self, on): self._do("speaking", bool(on))
+    def speaking(self, on): self.talking = bool(on); self._do("speaking", bool(on))
     def pulse(self): self._do("pulse")
     def react(self): self._do("react")
 
@@ -133,7 +138,7 @@ class AvatarView(tk.Canvas if tk else object):
                 self.wake.set()
                 f, self.latest = self.latest, None
                 if f: self.draw(f); self.drawn = True
-            self.after(33, self._tick)
+            self.after(_frame_ms(), self._tick)
         except tk.TclError: pass                                     # the window was closed
         except Exception:
             log.exception("avatar draw"); self.after(500, self._tick)

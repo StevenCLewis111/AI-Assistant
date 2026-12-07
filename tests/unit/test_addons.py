@@ -58,7 +58,7 @@ def test_fun_skills(monkeypatch):
         if "icanhaz" in url: return {"joke": "I'm reading a book about anti-gravity. It's impossible to put down."}
         if "opentdb" in url: return {"results": [{"category": "Science", "difficulty": "easy", "question": "H&amp;O?", "correct_answer": "Water", "incorrect_answers": ["A", "B", "C"]}]}
         if "opensearch" in url: return ["ada", ["Ada Lovelace"], [], []]
-        if "summary" in url: return {"title": "Ada Lovelace", "extract": "English mathematician."}
+        if "action=query" in url: return {"query": {"pages": [{"title": "Ada Lovelace", "extract": "English mathematician.", "fullurl": "https://en.wikipedia.org/wiki/Ada_Lovelace"}]}}
         if "frankfurter" in url: return {"date": "2026-12-04", "rates": {"USD": 54.3}}
         raise AssertionError(url)
     monkeypatch.setattr(F, "get", fake)

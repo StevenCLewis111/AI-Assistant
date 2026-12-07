@@ -2,6 +2,473 @@
 
 Each version's notes are what Scarlett shows you before she updates herself.
 
+## 0.12.34 (2026-12-07)
+
+- **She organizes for your Retro TV Emulator.** Her instructions now include what the emulator expects (read from its
+  README and its scanner), and her organizing follows it:
+  - **TV:** TV Shows\<Show>\<Show> Season 1\<Show> S01E05 - <Episode title>. A show's movies get S01M01 (season 1's
+    first movie), so they play after that season's episodes.
+  - **Movies:** a film series goes together in "<Series> Movies", numbered in release order: "01. Iron Man (2008)",
+    "02. Iron Man 2 (2010)". This applies to Tidy and to "group movie series", and the films already in the folder are
+    numbered too. Each series sits in one genre folder.
+  - **Music:** Music\<Artist>\<Album>\01 - <Song>, with the proper artist, album and song names and track numbers
+    (MusicBrainz).
+  - **Converting:** only what the emulator can't play is converted (.vob, .divx, .rmvb, .opus, .ape…). MP4 MKV AVI MOV
+    WEBM M4V WMV FLV MPG MPEG TS M2TS, and MP3 WAV OGG FLAC M4A AAC WMA, are left as they are.
+  - **Captions, a cover and an .nfo with the same name as a video** always go with it when it's moved or renamed, even
+    if her plan didn't list them. The emulator only finds captions with the video's exact name.
+- **The Library tab: every movie, TV show and album you have.**
+  - **What it shows:** each one's cover, its proper title, year, rating, genres, length, director and cast, series and
+    number in it, and IMDb number. Shows also get their network, years and the seasons and episodes you have; albums
+    get every song. Search, click a column to sort, and pick one to see everything.
+  - **Gathering:** she does it in the background a little at a time, pausing while you game. **Folders…** says where
+    your videos and music are; **Look now** starts straight away.
+  - **Fixing:** **Fix…** changes anything she got wrong, and your word wins from then on. A rating or genre you set
+    there is also what the cartoon and genre sorts go by.
+  - **Asking her:** you can ask about it in the chat: "what PG movies do I have?", "how many seasons of X?".
+- **She already knows the titles.** She keeps her own list of every movie and TV show (from IMDb's free lists, about
+  250 MB, fetched once a month in the background). Most names she recognizes straight away, with no searching.
+- **When she isn't sure, she asks you.** If two or more titles could be it (The Lion King 1994 or 2019), it goes under
+  **Needs you** on the Library tab with her best guesses as buttons. One click settles it, and she remembers your answer
+  for that name everywhere. **None of these: type it…** takes a title and year, or a pasted IMDb number or link,
+  Wikipedia link or TVmaze link, and she looks up exactly that one. She says in the chat when something needs you.
+- **When a name doesn't say what it is, she listens and watches.**
+  - **Songs:** she listens to about 40 seconds and writes down the lyrics (Whisper), searches them, and checks the song
+    on MusicBrainz. If you add a free AcoustID key, she matches the sound itself first.
+  - **Videos:** she reads the title card and the end credits, and if that doesn't do it, she listens to the dialogue
+    and searches the quote.
+  - **When it happens:** on its own for anything the Library can't find, or with **Listen & watch** on the Library tab.
+    You can also ask her to identify a file. Reading text uses the new **Read text in videos** add-on (Downloads tab),
+    or her picture brain if you have one; listening uses **Talk to her on the PC**.
+- **Grab cover art (Library tab, off until you turn it on).** Each video and song gets its cover beside it with the same
+  name ("Shrek (2001).jpg" by "Shrek (2001).mkv"). Episodes get their season's poster. The cover is renamed and moved
+  with its video, and never put on the Delete list.
+- **Movie folders: keep together, or take the video out.** On the Review tab, right-click a movie folder (a video with
+  captions, .txt files, a data folder…):
+  - **Keep the folder together:** everything in it moves.
+  - **Take the video out:** just the video moves, named after its folder, and the rest goes on the Delete list, ticked.
+  - **Take the video and its subtitles out:** the same, with the captions coming along.
+  She starts with whichever you chose last time.
+- **Every pop-up is inside her window, with no title bar.** Past chats, "Delete this?" questions, reminders, adding a
+  Claude account, picking folders and files (her own folder browser), naming a new folder, saving a look, picking a
+  colour and choosing a 3D model all appear inside her window. Only "Scarlett couldn't start" and "she's already
+  running" still use Windows' own boxes, because her window doesn't exist yet when those show.
+
+## 0.12.33 (2026-12-07)
+
+- **A name ends at the first release tag, even in brackets.** Everything after DVDRip, 1080p, x264, BluRay, a release
+  year and so on is the uploader or more tags, even words she doesn't know. Before, a tag in brackets was taken out
+  and the words after it stayed in the name:
+  - "Shrek (DVDrip) Gigglebox Uploads" → Shrek (was "Shrek Gigglebox Uploads")
+  - "Up [1080p] By JoeBob" → Up
+  - "The Matrix (1999) [BluRay] [YTS.MX] extra words" → The Matrix
+  Real titles stay whole: Blade Runner 2049, Iron Man Movies, Live Free or Die Hard.
+- **She learns uploader names.** Made-up names that come after a tag (JoeBob, xXMovieKingXx, Gigglebox99, RARBG) are
+  remembered. The next name that ends with one loses it even with no tag in front: "Up JoeBob" → Up. Ordinary words
+  (Movies, Collection, Uploads) are never learned, so a title never loses a real word.
+- **Videos and music first.** Her instructions now say her main job is your videos and music. When she organizes a
+  folder she works on those and the folders that hold them. Subtitles, posters, .nfo and .txt files go with the video
+  next to them (pictures, .nfo and .txt with the same name now travel with their video, like subtitles) or onto the
+  Delete list. Documents, pictures and other files are left alone unless you ask for them by name. On the Review tab,
+  files that aren't videos, songs or folders are hidden behind **Show other files** (they still go where the plan says).
+
+## 0.12.32 (2026-12-07)
+
+- **Pick a video size when converting: 1080p, 720p and more.** Say "convert it to 720p" (or 4K, 1440p, 1080p, 480p,
+  360p, "full HD", "HD"), or pick it on the Review tab. A folder conversion has a **Size** row there: Keep · 2160p (4K)
+  · 1440p · 1080p · 720p · 480p · 360p. Each video's line shows its size now and what it becomes (1080p → 720p).
+  - **Only bigger videos are made smaller.** A video already at that size or smaller keeps its own size (it says
+    "kept: never made bigger"). Nothing is ever stretched bigger.
+  - A single file made smaller gets the size in its name, e.g. "Holiday (720p).mp4", so it never replaces the original.
+- **The Review tab shows every folder in the folder you gave her.** Give her F:\Videos and you can open any folder
+  under it, all the way up to F:\Videos, and drag things into it, not only into the folders in her plan. Her plan's
+  folders start open; the rest start closed with a ▸ and fill in when you open them, so a big library stays quick.
+- **Fixed:** folder conversions showed a stray "." folder on the Review tab instead of "Converted (mp4)".
+
+## 0.12.31 (2026-12-07)
+
+- **The Review tab, rebuilt.** (Some builds sent as 0.12.30 already had parts of this; this is the finished version.)
+  No more pop-up. When she has a plan
+  to move, rename or convert things (cartoons, genres, movie series, file names, episodes, folder names, tidying,
+  converting a folder, a move or a rename), she takes you to the new **Review** tab. It gets a ● while it waits, and
+  nothing happens until you press **Do it**.
+  - **Everything is listed, no "… and 15 more".** It's a folder tree like Explorer: Movies ▸ Cartoons ▸ Family ▸
+    Shrek Movies, each folder with your blue folder icon and how many things go in it. Click the arrows to open or
+    close a folder. Videos and songs have the cone icon and other files a page, so you can tell folders, media and
+    files apart. Switch between **Where it goes** and **Where it is now**.
+  - **Change anything right there**, instead of renaming files one by one in Explorer:
+    - Drag things onto the folder they should go in. Every folder in her plan stays in the list, even when emptied,
+      so you can drag things back.
+    - Double-click a name to rename it (the file type is kept).
+    - Right-click for a new folder ("New folder here…", or one that what you selected goes into), Move to folder…,
+      Put back how she had it, and open or close all folders.
+    - Untick ✓ (or press Delete) to leave something where it is.
+    - A video's subtitles follow its new name and folder.
+  - **The Delete list (under the plan).** What her plan leaves behind, sorted by type: old folders with nothing worth
+    keeping, pictures (posters, covers), info and junk files (.nfo, .txt, links), sample and trailer videos,
+    subtitles (.srt, .sub), and anything else. Nothing on it is ticked unless you tick it. Tick one, or tick a type to
+    tick all of that type. You can drag anything from the plan onto it (an old folder too, from "Where it is now"),
+    or drag it back out to keep it. Ticked things go to the **Recycle Bin** (never deleted for good) after she's done.
+    A real video or song is never offered. If you drag in a folder that still has one, it warns you. She remembers
+    which types you always tick and ticks them for you next time.
+  - **She does it your way, and learns.** Your changes are what gets done, and she remembers them. The next plan with
+    that movie puts it where you did (marked ↺). A name you corrected ("Spider-Man", not "Spiderman") is used again
+    wherever it comes up. Moving a cartoon between Family and Adult sets its rating, and moving a movie to another
+    genre folder sets its genre.
+  - **Afterwards, the whole list in the chat.** What she did, grouped by folder: every item, its new name and where it
+    came from, what you left where it was, anything that didn't move (and why), and everything sent to the Recycle Bin.
+  - Pressing Cancel, Stop, or sending her a message instead counts as No, as before.
+- **Spell check when you type to her.** Misspelled words in the message box get a red underline a moment after you
+  finish them (never the word you're still typing). Right-click one: the fixes are at the top, then "Add to dictionary"
+  (kept for good) or "Ignore". It leaves alone names and titles with a capital letter (Shrek, Akira), episode codes and
+  numbers (S02E05, 1080p), folder paths, file names and links. It works offline. Right-click → "Turn spell check off"
+  if you'd rather not have it. On the phone, the message box uses your phone's own spell check and autocorrect.
+
+
+## 0.12.30 (2026-12-07)
+
+- **Your conversations are kept, and you can go back to them.** When she starts, she opens the chat you were in last,
+  so you carry on where you left off. She remembers it too: what you say next is added to that chat.
+  - **＋ New chat** (above the conversation) starts a fresh one.
+  - **Past chats** lists every conversation with its date and your first message. Search them, double-click one to open
+    it and carry on, or delete one you don't want.
+  - Old messages keep the time they were said; ones from an earlier day show the date too.
+- **Conversions carry on after she restarts.** Unfinished conversions are written down. When she comes back up, she
+  starts them again and says so in the chat.
+  - Files a folder conversion had already finished are kept and skipped, not redone.
+  - The file that was half done starts over. A video is written as "name.converting.mp4" and only gets its real name
+    once it's whole, so a half-made file is never mistaken for a finished one.
+  - Closing her stops FFmpeg too, so nothing keeps running on its own after she's gone.
+  - A conversion you stopped on purpose isn't started again.
+- **Her plans open on a Review tab, and you can change them before she starts.** No more "Allow this?" pop-up: her
+  plan opens on the new Review tab, where you can rename things, change where they go, or leave them where they are,
+  before you press Do it. She remembers your changes for next time.
+
+## 0.12.29 (2026-12-07)
+
+- **You can watch each conversion in the chat.** While a file converts, the chat shows its name, the folder it's in and a
+  load bar that fills as it goes, with the speed, the time left and whether it's on the graphics card or the processor.
+  A folder also says which file it's on ("file 3 of 12"). A conversion waiting its turn says what it's waiting for. When
+  it's done, the line turns into a ✓ with the new file's name, size and where it went.
+- **Faster conversions.**
+  - **Her own brain no longer slows her down.** When she checked how busy the PC was, her brain (Ollama) counted as
+    "other programs". So while it was thinking she slowed herself to the gentle level: half the cores, low priority,
+    one job at a time. That's a big part of why a file could sit at 1% for minutes. Her brain now counts as her.
+  - **The whole picture stays on the graphics card.** The first try now decodes, converts and encodes on the Arc without
+    copying every frame through the processor. If that doesn't work for a file, the old ways are still tried after it.
+  - **Her brain always steps off the graphics card while it converts**, not only at full speed. A 14b brain and the
+    encoder don't both fit in 6 GB.
+  - **No wasted tries.** If FFmpeg was built without Intel Quick Sync, she goes straight to the processor and notes it in
+    the log. A try that makes no progress for 2½ minutes is stopped and the next way is tried.
+  - **She starts straight away.** She doesn't ask "should I?" in words before converting; the originals are always
+    kept, and a folder still shows its "Allow this?" box. Each extra question cost a full trip through her brain.
+- **Her mouth only moves while she's actually speaking.** It used to move as soon as text arrived, and keep going after
+  her voice finished. Now it follows her voice, sentence by sentence, on the PC and the phone.
+- **Her wand is in front of her.** It was drawn before her arms, so parts of her body covered it. It's now in her hand,
+  above her arm and sleeve.
+
+## 0.12.28 (2026-12-07)
+
+- **Buttons are never squeezed or cut off.** When a row of buttons didn't have room, the last ones were squashed: on Change
+  her look, "↶ Undo" was squeezed to nothing and Random was cut in half, and "3D model" ran off the end of the tabs.
+  Rows now wrap onto the next line instead, with every button at its full size:
+  - Change her look: the top row (Back, Undo, Random, Save this look…, Back to The Scarlett Witch) and the tabs (Body …
+    3D model).
+  - Settings and the other pages: rows that wrapped could still push a button past the edge (the second line widened the
+    first one's columns, e.g. "Update now"). Each line is laid out on its own now.
+  Checked on every page, at the normal size and the smallest, by measuring every button against the size it needs.
+
+## 0.12.27 (2026-12-07)
+
+- **She throttles herself.** No more speed setting to manage: every few seconds she looks at the PC and decides.
+  - **Full speed** when nothing else is busy, or you've stepped away: every core, above-normal priority, the graphics card
+    decodes and encodes, two jobs at once, and her brain steps off the graphics card while it converts.
+  - **Balanced** when other programs are using a fair share of the processor, or a laptop is on battery.
+  - **Gentle** when a game or full-screen video is in front, or other programs are working the processor hard.
+  She backs off at once and speeds up again once things have stayed quiet. A conversion that's already running changes
+  priority on the spot. Her own work (and FFmpeg's) doesn't count as "busy", so she doesn't slow herself down.
+- The Speed buttons in Settings and the "full speed / slow down" chat command are gone: forcing full speed while other
+  things run is what slows a PC down. Settings shows what she's chosen and why, and so does the live conversion line
+  ("… · full speed (nothing else is busy)").
+
+## 0.12.26 (2026-12-07)
+
+- **Speed: one setting for everything** (Settings > Speed, or tell her "full speed", "slow down", "I'm gaming"):
+  - **Full speed** (the default): FFmpeg uses every core at above-normal priority, the graphics card decodes the video as
+    well as encoding it, two jobs run at once, and her brain steps off the graphics card while it converts (qwen3:14b
+    doesn't fit in the A380's 6 GB with the encoder beside it; it loads again for your next question).
+  - **Balanced**: one job at a time, normal priority; the PC stays responsive.
+  - **Gentle**: half the cores at low priority, slower lookups, a calmer animation: for when you're using the PC.
+- **You can see how fast a conversion is going.** A live line under the conversation while anything converts:
+  "⟳ Convert Holiday.mkv to mp4: 48% · 4.2× real time · about 2 min left · on the graphics card". "How's the conversion
+  going?" gives the same. If one runs slower than real time, the log says so with the exact command (so a slow one can't
+  hide again).
+- **Timestamps** on every message, on the PC and the phone.
+- **Her name comes back after you interrupt.** When you send a message while she's answering, she now picks up under her
+  own name and the time, instead of carrying on under yours (on the phone too: a new reply bubble).
+- **The window doesn't shrink past where everything fits** (780 × 560), and at that size nothing spills out of its box:
+  Downloads shows each description under its name, Settings' long notes wrap inside their box, and the hint under the
+  typing box wraps instead of being cut off.
+- **Your clipboard is left alone.** Whatever you'd copied is still there after she starts or her window comes up (if it got
+  emptied, she puts it back), and text you copy *from* her goes straight onto the Windows clipboard, so it isn't lost when
+  she closes or restarts for an update.
+
+## 0.12.25 (2026-12-06)
+
+- **More room for her.** Her panel now takes 40% of the chat page instead of a thin strip, and there's a bar between
+  the conversation and her: drag it to give her more or less room. She remembers where you left it.
+- **She fills her panel.** Her camera used to keep space above her for the broom even while she stood, so she only
+  filled the bottom half. Now it only makes that room while she's actually flying.
+- **Nothing gets cut off in a small window.**
+  - Rows of buttons and boxes wrap onto the next line instead of running off the right edge (the tabs too).
+  - Text wraps to the width it really has.
+  - Send, Stop, the mic and the paperclip always stay in view beside the typing box.
+  - Settings' Save / Test the brain / Open settings file stay at the bottom, always visible, while the rest scrolls.
+  - The Phone page scrolls, and the pairing code moves under the controls when there isn't room beside them.
+  - Downloads' descriptions wrap to fit instead of being cut off.
+
+## 0.12.24 (2026-12-06)
+
+- **She's dressed as a witch.** New in her character creator (and on her now, keeping your face, hair and body):
+  a witch hat (its tip bends and sways), a witch dress with a pointed collar, sash and bell sleeves, a cape that ripples,
+  striped tights, buckle boots with curled toes, a moon pendant, and a wand whose star sparkles while she works. There's a
+  ready-made "Witch" look under "Start from" too.
+- **The hat sits over her hair.** With the witch hat on, her hair tucks under the brim instead of poking out above it,
+  and the hat is drawn after every bit of hair.
+- **A flying broom.** She sits side-saddle on it, feet swinging, hands on the handle, bobbing gently with sparkles
+  trailing from the bristles. Scene > Broom: Standing, Flies while she works (she takes off when she thinks or works),
+  or Always flying.
+- **A room instead of a void.** Scene > Room: a witch's room (stone walls, a moonlit window, glowing potions, candles, a
+  bubbling cauldron, a bat now and then), a living room with a crackling fireplace, a bedroom, an office, outside (a
+  sunny meadow with drifting clouds), or plain. The room moves with the camera and she casts a shadow on the floor.
+- **Hands.** Real hands with four fingers and a thumb instead of round nubs: open when she waves or cheers, relaxed
+  otherwise, holding the wand or the broom.
+
+## 0.12.23 (2026-12-06)
+
+- **Your saved looks (and all your settings) can't be wiped any more.** Two things could clear them:
+  - The phone's character creator sent its whole list of saved looks each time you saved one. If it hadn't loaded your
+    list from the PC first, saving one look replaced all the others. Now it only adds (or takes away) the one you chose,
+    and your others stay whatever the phone sends.
+  - When she starts, two copies of her run for a moment. If one read the settings file just as the other wrote it,
+    Windows could refuse, and she took the file as broken and wrote blank defaults over it: saved looks, names, folders,
+    all gone. Now she tries again, falls back to a copy of your last good settings (settings.json.bak, made at every
+    save), keeps a damaged file aside instead of overwriting it, and never writes blank settings over yours.
+  - The update zips from 0.12.19 on also carried a blank settings file. Updating from inside her never used it (your
+    settings are always kept), but copying such a zip over her folder by hand would have replaced yours. This one doesn't
+    carry it.
+- **She's The Scarlett Witch.** Your name for her changes to The Scarlett Witch (if you'd named her something else, that
+  stays). Settings has a new **Her name** box to change it any time.
+- **Settings is the last tab**, after Theme: Chat, Downloads, Phone, Log, Theme, Settings.
+
+## 0.12.22 (2026-12-06)
+
+- **She opens folders and checks every movie in them.** Your genre folders ("Action And Adventure And Western",
+  "Disaster And Horror And Thriller", "Holiday", "Zombie Movies") and folders of unrelated films ("Disney Movie
+  Collection") were each judged as if they were one movie, so the cartoons inside were never found. Now she tells three
+  kinds of folder apart:
+  - a **movie** (one film, maybe in parts): moved whole,
+  - a **collection** (films of one series: "Kill Bill Movies"): kept together and moved whole,
+  - a **group** (unrelated films, like a genre folder): opened, and every film inside checked on its own.
+  A collection that mixes cartoons and live-action is left as it is and listed.
+- **Series stay together, in "<Series> Movies".** When cartoons arrive in Family or Adult, films of one series go into
+  one folder: Kung Fu Panda and Kung Fu Panda 2 -> "Kung Fu Panda Movies" (with one that's already there). A collection
+  with another name ("Shrek 1, 2, 3, 4 - Complete Collection 2001-2010") arrives as "Shrek Movies".
+  New skill for the whole library: "put each movie series in F:\Videos\Movies in its own folder" gathers Iron Man,
+  Iron Man 2 and Iron Man 3 into "Iron Man Movies" everywhere, genre folders included.
+- **Far better lookups.** She now searches Wikipedia first (it copes with messy names) and reads the page's first line,
+  which says it plainly: "Monsters vs. Aliens is a 2009 American *animated* film"; "Space Jam is a … *live-action/animated*
+  film" (not a cartoon); "Sausage Party is a 2016 *adult animated* film". She also goes slower, so Wikipedia and Wikidata
+  don't turn her away, and a lookup that couldn't get through is said so ("couldn't reach the lookup sites") instead of
+  being saved as "not found" for a week.
+- **What she finds is saved for the next job.** Each movie's genres, whether it's animated, and its rating are kept after
+  the first lookup, so sorting by genre after sorting cartoons (or running either again) doesn't look anything up twice.
+- **Cleaner names**: "AAC5 1", "DDP5 1", a release group like "-DEPRiVED" and "M01" come off ("The Bobs Burgers Movie").
+- The update zip no longer carries test files in its logs folder (updates from inside Scarlett never copied them).
+
+## 0.12.21 (2026-12-06)
+
+- **Send a message while she's working.** No need to stop her first: type and press Enter (Send stays on, on the PC and
+  on your phone). She reads it straight away, in the same conversation, with everything she's done so far:
+  - whatever she's writing stops there,
+  - a skill she was *about* to run doesn't run (your message may be correcting it),
+  - a long lookup (like the cartoon or genre sort) stops before anything moves,
+  - an open "Allow this?" box counts as No,
+  - and if it arrives just as she finishes, she answers it next.
+  It shows in the chat as "(sent while she was working: she'll read it now)".
+- **Esc stops her**, and Stop now also closes an open "Allow this?" box (as No).
+
+## 0.12.20 (2026-12-06)
+
+- **Cartoon lookups find far more.** She was marking almost everything "not found" or "can't tell":
+  - She only accepted an exact title, so "Dr Seuss How The Grinch Stole Christmas" never matched "How the Grinch Stole
+    Christmas!". Now she uses Wikidata's full search, drops "Disney's", "Dr Seuss", "Pixar"… from the front, and picks the
+    closest film by name and year. Sequels don't mix ("Shrek" isn't "Shrek 2") and a book or a character isn't taken for
+    the film.
+  - A movie that isn't found by its folder's name is tried by its file's name.
+  - Ratings come from the MPA rating, then the British (BBFC), then the German (FSK) one. With a free TMDB key in
+    Settings, TMDB's US rating comes first: that's the most complete.
+  - Misses from before are tried again (they used to stick for 60 days).
+- **She decides instead of asking you.** A cartoon with no rating anywhere goes to Family ("guessed family" in the plan,
+  so you can spot them); children's films count as family. The plan no longer tells her to ask you about each one, and
+  she's told not to: she runs the sort on the folder you name. (media.unrated_cartoons = ask turns guessing off.)
+- **Pointing her at the Cartoons folder works.** "Sort F:\Videos\Movies\Cartoons by rating" used to look for a Cartoons
+  folder *inside* it. Now she sorts the loose ones there and re-checks what's already in Family and Adult: a movie moves
+  only when a real rating says it's in the wrong one (an R in Family, a G in Adult), never on a guess.
+
+## 0.12.19 (2026-12-06)
+
+- **Right-click menus.** Right-click any text box for Cut, Copy, Paste, Delete and Select all (greyed out when there's
+  nothing to copy or paste).
+  - In the box you type in: also Undo and Redo (Ctrl+Z / Ctrl+Y now work there too), and Paste attaches a copied picture,
+    the same as Ctrl+V.
+  - In the conversation: Copy what you've selected, Copy this message (the whole message you clicked on), Copy the whole
+    chat, and Reply quoting this.
+  - In Settings, the Log and the "Allow this?" box: Copy and Select all. Password and key boxes never copy their contents.
+  - Ctrl+A selects everything in any box.
+
+## 0.12.18 (2026-12-06)
+
+- **She no longer stops on a promise.** She'd look at a folder, say "Next, I'll sort these by rating. Let's begin…", and
+  end there, and nothing happened (three times in a row this morning). Now, when a reply ends on what she's *about* to
+  do, she's sent straight back to do it with a skill ("Keeping going…"), or to say plainly what she can't do. A reply
+  that ends by asking you something ("Would you like me to go ahead?") still waits for you.
+- **New: find the cartoons and sort them by rating.** "Find all the cartoons in F:\Videos\Movies and put them in
+  Cartoons, family friendly or mature" looks every movie up one by one (shown live), anywhere in the folder, inside
+  genre folders too: is it animated, and what's it rated? G and PG go to Cartoons\Family; PG-13, R and adult animation
+  go to Cartoons\Adult. Whole folders move, a collection moves as one, and loose videos already in Cartoons get sorted.
+  Live-action films with a cartoon scene (Mary Poppins, Enchanted) aren't counted as cartoons. Ones she can't tell stay
+  where they are and are listed, and what you've already put in Family or Adult stays there. Correct her with "Shrek is
+  family", "Heavy Metal is adult" or "Enchanted isn't a cartoon": she remembers. To count PG-13 as family, set
+  media.family_up_to to PG-13.
+- **Junk .txt files go with the other extras.** "Move the .txt files to F:\Delete" now moves the torrent notes
+  ("Downloaded from torrentgalaxy.to.txt"), .exe and .torrent files along with .nfo files and pictures, and you can
+  name any others ("also *.log"). Before, she ran the duplicate finder on F:\Delete instead.
+
+## 0.12.17 (2026-12-06)
+
+A check-up of everything that names, renames and converts, against how Plex, Jellyfin, Kodi and Windows want names and
+how FFmpeg should convert. Fixed:
+
+- **Titles with numbers stay whole.** "Blade Runner 2049 (2017)" was cut to "Blade Runner", and "1984 (1984)" kept both
+  years. The release year is now the one in brackets, or the last one; year ranges like 1940-1958 go as a pair.
+- **Titles look like the movie databases write them.** "The Lord of the Rings", "Back to the Future", "Live Free or Die
+  Hard", "Spider-Man Across the Spider-Verse"; a "The" that starts a subtitle keeps its capital ("Mad Max 2 The Road
+  Warrior"). iCarly and eBay keep their small first letter. S.H.I.E.L.D and S.W.A.T keep their dots, "Fast.&.Furious" becomes
+  "Fast & Furious", and garbled letters from the wrong code page are fixed ("AmÃ©lie" -> "Amélie").
+- **Subtitles get names your media server reads.** "English.srt", "2_English.srt" or "movie.English.HI.srt" become
+  "Movie.en.srt", "Movie.en.sdh.srt", "Movie.en.forced.srt", "Movie.es.srt". Subtitles in a movie's Subs folder come out
+  beside the movie with the right names.
+- **Seasons and episodes.** "Specials" is season 0 (and keeps its name), "Season One" is season 1, and episode numbers
+  past 999 work (One Piece E1071).
+- **Music.** "1-05 - Artist - Song" (disc 1, track 5) reads right, and "(Official 4K Video)" no longer leaves "(Official"
+  behind.
+- **Names Windows refuses.** A file can't be called CON, AUX, NUL, COM1… (she adds _), names never end in a dot or space,
+  and very long names are shortened, keeping the extension.
+- **Converting keeps more and redoes less.** Every sound track is kept (other languages, commentary), not just the first,
+  and 5.1 sound gets enough room. When the picture already plays in MP4 but the sound doesn't (DTS, TrueHD, FLAC), only the
+  sound is re-encoded: the picture is copied untouched, so it's fast and loses nothing. Text subtitles are kept; she tells
+  you when picture subtitles (Blu-ray) couldn't fit in an MP4 and suggests mkv, which keeps everything (fonts included).
+
+## 0.12.16 (2026-12-06)
+
+- **Watch her look each movie up.** While she sorts movies by genre, the chat (and your phone) shows every lookup as it
+  happens: "12 of 52: The Matrix -> Sci-Fi", "13 of 52: Home Video 2003 -> not found". Other long skills can report
+  progress the same way. Stop works in the middle, and nothing moves until you've said yes.
+- **Tell her the right genre.** Press No on the plan and say "put Shrek in Comedy" (as many as you like), then ask her to
+  sort again: she shows the new plan with your choices. She remembers them for next time, they win over what's found
+  online, and a movie that's already in another genre folder moves to the one you said. "Put Shrek back to auto" forgets it.
+
+## 0.12.15 (2026-12-06)
+
+- **New: sort movies into genre folders.** "Make genre folders in F:\Videos\Movies and sort my movies by genre" makes
+  Action, Comedy, Sci-Fi… folders right inside your movie folder and moves each movie in. A movie's whole folder moves
+  (file, subtitles, extras). A folder holding several movies (a collection, or films in their own folders inside it) moves
+  as one, to the genre most of its films share. Videos loose in the folder move with their subtitles. Genres come from
+  TMDB (with a key) or Wikidata; anything it can't find stays where it is and is listed, TV shows are skipped, and genre
+  folders already there are used rather than sorted again. One "Allow this?" with the whole plan; "undo that" puts it all back.
+
+## 0.12.14 (2026-12-06)
+
+- **Every release tag comes out of names.** One shared cleaner (tools/name_tags.py) now handles folder names, movie files,
+  tidying and songs, and knows them all:
+  - Video: source (WEB-DL, WEBRip, BluRay, BDRip, BRRip, DVDRip, HDTV, CAM, TS/Telesync, SCR/Screener, REMUX), resolution
+    (480p to 2160p, 4K, 8K, SD, HD, UHD), video codec (x264, H.264, AVC, x265, H.265, HEVC, AV1, VP9, XviD, DivX), dynamic
+    range (HDR, HDR10, HDR10+, DV/Dolby Vision, HLG, SDR, 10bit, 8bit), audio (AAC, AC3, EAC3/DDP, DTS, DTS-HD MA, TrueHD,
+    Atmos, FLAC, MP3, 2.0/5.1/7.1), editions (Extended, Directors Cut, Unrated, Theatrical, IMAX, Criterion, Remastered,
+    REPACK, PROPER), language (DUAL, MULTI, DUBBED, SUBBED, HC/Hardcoded, ENG, SPA) and release groups (-YTS, -SPARKS,
+    -RARBG, [HorribleSubs], [YTS.MX]).
+  - Music: bitrate and sample rate (320/256/192/128kbps, V0, V2, CBR, VBR, 16/24bit, 44.1/96/192kHz), format (FLAC, ALAC,
+    WAV, AIFF, MP3, AAC, OGG, OPUS, M4A), source (CD, CDRip, WEB, Vinyl, LP, SACD, DAT, Cassette) and versions (Remix,
+    Radio Edit, Extended Mix, Instrumental, Acapella, Acoustic, Live, Demo, Explicit, Clean, Remastered).
+  - Real titles stay whole: words that are also tags (Live, Clean, Cam, Extended, Web…) only go when they're clearly tags,
+    so "Live Free or Die Hard", "Extended Family", "Blade Runner 2049" and "2001 A Space Odyssey" keep their names.
+
+## 0.12.13 (2026-12-06)
+
+- **"Allow this?" can't get lost any more.** If her window was minimized when she asked, Windows put the question
+  off-screen (a minimized window sits 32,000 pixels away), and since she waits for your answer, her window wouldn't
+  respond: she looked stuck. Now she brings her window back first, puts the question in the middle of it (and never off
+  the screen), keeps it in front, beeps once, and brings it back again if you minimize and restore her. The same goes for
+  the "Add a Claude account" box.
+
+## 0.12.12 (2026-12-06)
+
+- **New: name the movie files, not just the folders.** "Rename all the videos inside F:\Videos\Movies" now goes into every
+  folder (and the folders inside those) and names each movie's file after its folder: The Matrix\the.matrix.1999.1080p.mkv
+  becomes The Matrix\The Matrix.mkv. Subtitles follow, films in parts become "- Part 1", a folder holding several films
+  gives each its own cleaned name, and videos loose in the top folder get their cleaned title. Samples, trailers, extras
+  and TV season folders are left alone. One "Allow this?" with the whole list, and "undo that" puts every name back.
+- No more "Hold on: I hadn't actually done that yet" when she's honestly said she hasn't done it yet.
+
+## 0.12.11 (2026-12-06)
+
+- **Fixes the 0.12.10 update that stopped her opening.** Versions copied over by hand (0.12.6 to 0.12.8) didn't match her
+  record of installed files, so the updater thought 10 of them were your own edits and kept the old ones: an old window
+  with a new rest of Scarlett, which couldn't find the Tidy media page the update had removed. Copy this version over her
+  folder by hand once (settings, chats and notes aren't in the zip, so they stay).
+- **Updates know their own files.** Each version now carries the fingerprints of every file from every released version,
+  so a file that matches any of them is never mistaken for your edit. VERSION, README, CHANGELOG and tests are always
+  replaced. If you copy a version over by hand, she notices and records the new files.
+- **Her self-test checks every file is there.** A part that imports a file that's missing fails the test, so a broken
+  update goes back to the old version by itself instead of installing.
+- **If her window can't open, she says so.** The reason goes into logs\crash.log and she offers to go back to the version
+  before the last update, instead of silently not appearing.
+
+## 0.12.10 (2026-12-06)
+
+- **Seasons can start again at episode 1.** "InuYasha Season 2 runs E28 to E54; make it E01 to E27" now works: she renames
+  each season so its first episode is E01 (S02E28 -> S02E01, S02E29 -> S02E02…). If you don't ask, she tells you when a
+  season doesn't start at 1. Names can swap safely, and "undo that" puts them all back.
+- **Shows numbered through the whole series** (InuYasha 001 to 167) are read properly: 101 is episode 101, not Season 1
+  Episode 1. That was why 126 InuYasha files were "already taken". Aladdin's 101, 102… in Season 1 still mean S01E01, S01E02.
+- **She can't pretend any more.** Her notes about earlier skills were in a form she could copy, and she did, writing "I've
+  renamed them" with a made-up note. She now sees her earlier skills as the real skill calls they were, and anything that
+  looks like a copied note is removed from her answer.
+- **She stops repeating herself.** Running the same skill with the same settings again in one answer is blocked; she's told
+  it already ran and what it said.
+- **Find several file types at once.** "*.jpg, *.png, *.nfo, srt" now works (it found nothing before) and says how many of each.
+- **Subtitles can be moved out too.** "Move the pictures, .nfo files, metadata folders and the .srt files to F:\Delete":
+  subtitles are included when you mention them (they stay otherwise).
+- **"Allow this?" is clearer.** The phone now waits 15 minutes for your answer (was 2), and she can tell "you pressed No"
+  from "nobody answered".
+- No more blank answers: if her brain gives nothing back, she tells you what the skill did, or asks you to try again.
+
+## 0.12.9 (2026-12-06)
+
+- **Just ask her.** The Skills and Tidy media tabs are gone; everything they did, you ask for in the chat. Tidying in chat now
+  only sorts and renames unless you ask for more ("…and convert the videos to mp4", "…and recycle the originals",
+  "…without genre folders", "…put the library in F:\Library"), and the "Allow this?" box says which.
+- **Every add-on checked.** All Python add-ons were installed for Windows + Python 3.12 and used for real (tray, hotkey,
+  her picture, QR code, name reader, music tags, PDF/Word, FFmpeg + HEIC, voice, microphone), and every web service the
+  fun skills use was checked. Fixed:
+  - **Tailscale** couldn't install from the Downloads tab (its Windows app ID was spelled wrong).
+  - **Currency converter** now uses the service's new address (the old one only redirected).
+  - **Wikipedia** uses Wikipedia's main lookup, which is more dependable.
+  - **NASA picture**: when the free shared key is used up (about 30 an hour) she says so, instead of "couldn't reach the internet".
+  - **Her voice** add-on is recognised under its new name (piper_tts), so it won't show as missing after Piper's next update.
+  - The brain descriptions were out of date (Llama 3.2 isn't her default; Qwen 3 is).
+
 ## 0.12.8 (2026-12-06)
 
 - **New: check names without changing anything.** "Look in F:\Videos\Series\Cartoons\Family and tell me which ones don't

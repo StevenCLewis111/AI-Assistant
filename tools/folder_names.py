@@ -7,8 +7,10 @@ out the way the show spells it ("Spongebob squarepants 1999 DVDRip" -> "SpongeBo
 import os, re, json, time, shutil, difflib
 import logs
 from router import tool, Skip
+import router
 from tools.safe_paths import resolve, NotAllowed
 from tools import media as M, organize as O
+from tools.name_tags import strip_release
 
 log = logs.get(__name__)
 JUNK = re.compile(r"\b(?:480p|576p|720p|1080p|2160p|4k|uhd|hdr|dvd(?:rip|r|5|9)?|bd(?:rip)?|blu[- ]?ray|brrip|web[- ]?(?:dl|rip)?|hdtv|"
@@ -18,10 +20,11 @@ JUNK = re.compile(r"\b(?:480p|576p|720p|1080p|2160p|4k|uhd|hdr|dvd(?:rip|r|5|9)?
 
 def clean_name(raw):
     """'the_simpsons_(1989-2024)_[Complete.Series].1080p-GRP' -> 'The Simpsons'"""
-    s = raw
+    s = strip_release(raw)                                                  # 1080p, WEB-DL, x265, DTS-HD, -GROUP… (name_tags.py)
     s = re.sub(r"[\[{(].*?[\]})]", " ", s)                                  # anything in brackets
-    s = re.sub(r"(?<=\w)[._](?=\w)|_", " ", s)                              # dots and underscores between words
-    s = re.sub(r"\b(?:19|20)\d{2}(?:\s*[-–]\s*(?:(?:19|20)\d{2}|present))?\b", " ", s)    # years and year ranges
+    s = re.sub(r"\s+M\d{2}\s*$", " ", s.strip())                             # "The Brave Little Toaster M01": movie 01
+    s = re.sub(r"(?<=\w)[._](?=\w)|_", " ", s) if " " not in s.strip() else s.replace("_", " ")   # dots between words (S.H.I.E.L.D stays)
+    s = re.sub(r"\b(?:19|20)\d{2}\s*[-–]\s*(?:(?:19|20)\d{2}|present)\b", " ", s)    # year ranges (a year in the title stays: Blade Runner 2049)
     s = JUNK.sub(" ", s)
     s = re.sub(r"\s+-\s*[A-Za-z0-9]+$", " ", s) if re.search(r"-[A-Z0-9]{2,}$", raw) else s   # a release group at the end
     s = re.sub(r"\s+", " ", s).strip(" -–.,&+")
@@ -29,12 +32,25 @@ def clean_name(raw):
     if not s: return raw.strip()
     return capitals(s)
 
+SMALL = {"a", "an", "the", "and", "but", "or", "nor", "of", "in", "on", "at", "to", "for", "by", "from", "with", "as", "vs", "vs.", "via"}
+LEADS_IN = SMALL | {"across", "into", "onto", "upon", "over", "under", "about", "after", "before", "through", "beyond", "behind",
+                    "below", "above", "beneath", "around", "against", "among", "between", "inside", "outside", "without",
+                    "within", "toward", "towards", "until", "like", "near", "off", "out", "up", "down", "past", "beside"}   # "Across the Spider-Verse"
+
 def capitals(s):
-    """Every Word With A Capital First Letter (letters already capital inside a word stay: SpongeBob, NCIS, DuckTales)"""
-    out = []
-    for w in s.split(" "):
+    """Title Case the way film and TV databases write it: 'The Lord of the Rings', 'Tom and Jerry'.
+    Small words (of, and, the…) stay small unless they start the name or follow ' - ' / ':'; a capital 'The' that
+    starts a subtitle stays ('Mad Max 2 The Road Warrior'). Capitals already inside a word
+    stay (SpongeBob, NCIS, DuckTales), and so do words like iCarly and eBay."""
+    out, words = [], s.split(" ")
+    for n, w in enumerate(words):
         i = next((k for k, c in enumerate(w) if c.isalpha()), None)                # "(500)" or "'Allo": the first letter
-        out.append(w if i is None else w[:i] + w[i].upper() + w[i + 1:])
+        starts = n == 0 or n == len(words) - 1 or words[n - 1] in ("-", "–", "—") or words[n - 1].endswith((":", "-"))
+        if i is None or (w[i].islower() and any(c.isupper() for c in w[i + 1:])): out.append(w)
+        elif w.lower() in SMALL and not starts and i == 0 and \
+                (w.lower() not in ("the", "a", "an") or out[-1].lower() in LEADS_IN):
+            out.append(w.lower())                     # a capital The/A after a name starts a subtitle: "Star Trek II The Wrath of Khan"
+        else: out.append(w[:i] + w[i].upper() + w[i + 1:])
     return M.clean(" ".join(out))
 
 def _online(name):
@@ -73,11 +89,14 @@ _plans = {}
 
 def _preview(folder, look_up=True):
     p = plan(folder, look_up); _plans[os.path.normcase(resolve(folder))] = p
+    rows = [{"src": o, "dst": os.path.join(os.path.dirname(o), n), "why": note, "skip": bool(note)} for o, n, note in p]
+    def put_back(kept):
+        p[:] = [(r["src"], os.path.basename(r["dst"]), "") for r in kept]
+    router.review_rows(rows, put_back, root=resolve(folder)).extract_ok = False     # (only names change here)
     todo = [x for x in p if not x[2]]
     if not todo: raise Skip("All the folder names there are already clean." + (f" ({len(p)} would clash with a folder already there.)" if p else ""))
     lines = [f"{os.path.basename(o)}  ->  {n}" + (f"   ({note})" if note else "") for o, n, note in p]
-    return f"Rename {len(todo)} folder{'s' * (len(todo) != 1)} in {resolve(folder)}? (Only the names change.)\n\n" + "\n".join(lines[:40]) + \
-           (f"\n… and {len(lines) - 40} more" if len(lines) > 40 else "")
+    return f"Rename {len(todo)} folder{'s' * (len(todo) != 1)} in {resolve(folder)}? (Only the names change.)\n\n" + "\n".join(lines)
 
 def run(p, root):
     done, moves = [], []

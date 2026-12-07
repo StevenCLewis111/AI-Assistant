@@ -26,6 +26,11 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 _server, _thread = None, None
 _pending = {}                     # confirm id -> {"event": Event, "yes": bool}
+
+def _cancel_pending():
+    for p in list(_pending.values()): p["yes"] = False; p["event"].set()      # a new message instead of an answer = No
+try: assistant.on_interrupt(_cancel_pending)
+except Exception: pass
 _fails = {}                       # ip -> [times of wrong keys]
 listeners = []                    # fn(question, answer): the PC window shows phone conversations too
 
@@ -182,9 +187,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             look = clean_look(body.get("look"))
             C.set("avatar.look", look)
             if body.get("mode") in ("cartoon", "3d"): C.set("avatar.mode", body["mode"])
-            if isinstance(body.get("saved"), dict):
-                saved = {str(k)[:30]: clean_look(v) for k, v in list(body["saved"].items())[:24] if str(k).strip()}
-                C.set("avatar.saved", saved)
+            saved = dict(C.get("avatar.saved") or {})            # your saved looks: added to or taken from, never replaced
+            add = body.get("add_saved") if isinstance(body.get("add_saved"), dict) else \
+                  (body.get("saved") if isinstance(body.get("saved"), dict) else {})   # (an older phone app sends its whole list)
+            for k, v in list(add.items())[:24]:
+                if str(k).strip(): saved[str(k).strip()[:30]] = clean_look(v)
+            gone = body.get("remove_saved")
+            if isinstance(gone, str) and gone in saved: saved.pop(gone)
+            if add or gone: C.set("avatar.saved", saved)
             self._send(200, {"ok": True, "look": look, "saved": C.get("avatar.saved") or {}}); return
         if path != "/api/chat": self._send(404, {"error": "not found"}); return
         text = str(body.get("text") or "").strip()[:4000]
@@ -198,6 +208,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode()); self.wfile.flush()
 
+        if assistant.busy() and not body.get("attachments"):          # she's working on something: this goes into it
+            if assistant.add_while_busy(text):
+                emit({"type": "added", "text": "She'll read that now, in what she's already doing."}); return
         reply = commands.handle(text)
         if reply is not None:
             emit({"type": "command", "text": "Close the app on your phone instead." if reply is commands.QUIT else reply}); return
@@ -205,8 +218,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         def confirm(question):
             cid = secrets.token_hex(6); p = {"event": threading.Event(), "yes": False}; _pending[cid] = p
             emit({"type": "confirm", "id": cid, "question": question})
-            answered = p["event"].wait(120); _pending.pop(cid, None)
-            return answered and p["yes"]
+            answered = p["event"].wait(900); _pending.pop(cid, None)          # 15 minutes to see it and answer
+            return p["yes"] if answered else None
 
         import attachments as A
         up = os.path.realpath(A.uploads())
@@ -217,6 +230,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for kind, value in assistant.respond(text, confirm=confirm, attachments=files):
                 if kind == "text": emit({"type": "text", "text": value})
                 elif kind == "tool": emit({"type": "tool", "name": value["name"], "args": value["args"]})
+                elif kind == "progress": emit({"type": "progress", "text": value})
                 elif kind == "result": emit({"type": "result", "name": value["name"], "text": value["result"][:600]})
                 elif kind == "error": emit({"type": "error", "text": value})
                 elif kind == "done": answer = value; emit({"type": "done", "text": value})

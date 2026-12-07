@@ -119,11 +119,12 @@ def _remove(path):
 
 class Stream:
     """one answer being read out as it's written. Starting a new one silences the one before."""
-    def __init__(self, on_start=None, on_word=None, on_end=None, on_error=None, synth=None, play=None):
+    def __init__(self, on_start=None, on_word=None, on_end=None, on_error=None, synth=None, play=None, on_talk=None):
         old = _current["stream"]
         if old: old.stop()
         _current["stream"] = self
         self.on_start, self.on_word, self.on_end, self.on_error = on_start, on_word, on_end, on_error
+        self.on_talk = on_talk                             # on_talk(True/False): sound is (or stops) coming out right now
         self._synth, self._play = synth or _synth, play or _play
         self.text, self.sounds, self.stopped = queue.Queue(), queue.Queue(maxsize=2), threading.Event()
         self.split, self.started, self.finished, self.talking = Sentences(), False, False, False
@@ -177,9 +178,13 @@ class Stream:
                         self.started = True
                         if self.on_start: self.on_start()
                     self.talking = True
+                    if self.on_talk: self.on_talk(True)
                     if self.on_word:
                         for _ in s.split()[:3]: self.on_word()
-                    self._play(path); self.spoken.append(s)
+                    try: self._play(path); self.spoken.append(s)
+                    finally:
+                        self.talking = False                # quiet between sentences, while the next one is being made
+                        if self.on_talk: self.on_talk(False)
                 finally: _remove(path)
         except Exception as e:
             log.warning("voice: %s", e)
@@ -193,10 +198,15 @@ class Stream:
             if _current["stream"] is self: _current["stream"] = None
             if self.on_end: self.on_end()
 
-def say(text, on_start=None, on_word=None, on_end=None, on_error=None):
+def say(text, on_start=None, on_word=None, on_end=None, on_error=None, on_talk=None):
     """speak a whole text in the background (still sentence by sentence, so she starts quickly)"""
     if not clean(text): return None
-    s = Stream(on_start, on_word, on_end, on_error); s.feed(text); s.finish(); return s
+    s = Stream(on_start, on_word, on_end, on_error, on_talk=on_talk); s.feed(text); s.finish(); return s
+
+def playing():
+    """is sound coming out of her right now?"""
+    s = _current["stream"]
+    return bool(s and s.talking and not s.stopped.is_set())
 
 def stop():
     s = _current["stream"]

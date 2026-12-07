@@ -9,7 +9,7 @@ config.py: settings for the assistant.
     C.get("brain.engine")          -> "ollama"
     C.set("brain.engine", "ollama")  (saved straight away)
 """
-import os, json, copy, threading
+import os, json, copy, threading, time, shutil
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # the project folder
 def path(*p): return os.path.join(APP, *p)
@@ -19,8 +19,12 @@ PERSONA_FILE = path("config", "persona.md")
 ENV_FILE = path("config", ".env")
 
 DEFAULTS = {
-    "assistant_name": "Scarlett",                             # what the assistant is called (and, later, its wake word)
+    "assistant_name": "The Scarlett Witch",                             # what the assistant is called (and, later, its wake word)
     "user_name": "Steve",
+    "spell": {"check": True, "words": []},                              # spell check in the message box; words you added
+    "library": {"gather": True, "folders": [], "every_minutes": 60,      # the Library: where your videos and music are
+                "grab_covers": False,                                   # grab_covers: cover art next to each video and song
+                "listen": True},                                        # listen/watch when a name doesn't say what it is
     "brain": {
         # ollama     the assistant's own local brain (Ollama on this PC; runs on the Arc A380). The default.
         # llama      a llama-server you run yourself, at "url"
@@ -53,6 +57,7 @@ DEFAULTS = {
         "close_to_tray": False,                            # ✕ quits; True: ✕ only hides her by the clock (tray icon)
         "text_scale": 1.0,
         "always_on_top": False,
+        "avatar_share": 0.4,                               # how much of the chat page's width is hers (drag the bar to change it)
     },
     "organize": {
         "rules": [],                                       # your own: [{"match": "*invoice*", "to": "C:\\Users\\steve\\Documents\\Finances"}]
@@ -95,6 +100,7 @@ DEFAULTS = {
         "folder": "",                                      # your local copy of the repo; empty = C:\\Users\\<you>\\<repo name>
         "remote": "",                                      # empty = https://github.com/<updates.repo>.git
     },
+    "speed": {"free_gpu": True},                              # how hard she works the PC: always her call (see core/speed.py)
     "convert": {
         "use_gpu": True,                                   # encode video on the Intel Arc graphics card (Quick Sync) when it can
         "ffmpeg": "",                                      # your own ffmpeg.exe; empty = the bundled one (imageio-ffmpeg)
@@ -127,23 +133,60 @@ def _upgrade(d):
         b = d.setdefault("brain", {})
         if int(b.get("max_tokens") or 2048) < 2048: b["max_tokens"] = 2048
         done.append("answer-room")
+    if "witch-name" not in done:                     # Steve: "change her name to The Scarlett Witch"
+        if d.get("assistant_name", "Scarlett") == "Scarlett": d["assistant_name"] = "The Scarlett Witch"
+        done.append("witch-name")
+    if "witch-look" not in done:                     # The Scarlett Witch dresses the part (her face, hair and body stay as you made them)
+        av = d.setdefault("avatar", {}); look = av.setdefault("look", {}) if isinstance(av.get("look", {}), dict) else {}
+        look.update({"hat": "witch", "hatColour": "#3a1f5c", "top": "robe", "outfit": "#1c1c22", "accent": "#7a4fd6", "cape": "cape",
+                     "capeColour": "#3a1f5c", "legwear": "striped", "tightsColour": "#1c1c22", "shoes": "witchboots", "shoesColour": "#1b1d27",
+                     "necklace": "moon", "jewel": "#d9b45a", "prop": "wand", "room": "witch", "broom": "busy", "belt": "off"})
+        av["look"] = look
+        done.append("witch-look")
     if "condensed-history" not in done:              # older turns are condensed now, so she needs far fewer in full
         if d.get("history_turns", 16) > 6: d["history_turns"] = 6
         done.append("condensed-history")
     return d
 
+def _read(path):
+    """a settings file, or None if it isn't there; raises ValueError if it's damaged. A file another copy of her is
+    writing at that moment (Windows says no for a split second) is tried again rather than taken as empty."""
+    for attempt in range(8):
+        if not os.path.exists(path): return None
+        try:
+            with open(path, encoding="utf-8") as f: d = json.load(f)
+            if not isinstance(d, dict): raise ValueError("not a settings file")
+            return d
+        except PermissionError: time.sleep(0.15)
+        except OSError: time.sleep(0.15)
+        except ValueError:
+            if attempt >= 2: raise
+            time.sleep(0.15)                        # half-written by the other copy: wait and look again
+    raise ValueError("couldn't open it")
+
 def load():
-    """settings.json over the defaults (a missing or broken file = the defaults, written back so you can edit it)"""
+    """settings.json over the defaults. Your settings are never replaced by blank defaults: a damaged or locked file falls
+    back to the copy kept at the last good save (settings.json.bak), and a damaged one is kept aside, not overwritten."""
     global _data
     with _lock:
-        mine = {}
-        if os.path.exists(SETTINGS_FILE):
+        mine, bak, fresh = None, SETTINGS_FILE + ".bak", False
+        try: mine = _read(SETTINGS_FILE)
+        except ValueError:
             try:
-                with open(SETTINGS_FILE, encoding="utf-8") as f: mine = json.load(f)
-            except (OSError, ValueError): mine = {}
+                keep = SETTINGS_FILE + time.strftime(".broken-%Y%m%d-%H%M%S")
+                shutil.copyfile(SETTINGS_FILE, keep)
+            except OSError: pass
+            mine = None
+        if mine is None:                            # missing or damaged: the last good copy, if there is one
+            try: mine = _read(bak)
+            except ValueError: mine = None
+            fresh = mine is None
+            mine = mine or {}
         before = json.dumps(mine.get("upgraded"))
         _data = _upgrade(_merge(DEFAULTS, mine))
-        if not os.path.exists(SETTINGS_FILE) or json.dumps(_data.get("upgraded")) != before: save()
+        if fresh and os.path.exists(SETTINGS_FILE): return _data   # never write blank defaults over a file we couldn't read
+        if not os.path.exists(SETTINGS_FILE) or json.dumps(_data.get("upgraded")) != before or not fresh and mine is not None and not os.path.exists(bak):
+            save()
         return _data
 
 def save():
@@ -151,6 +194,13 @@ def save():
         os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
         tmp = SETTINGS_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f: json.dump(_data, f, indent=2)
+        for attempt in range(8):
+            try:
+                if os.path.exists(SETTINGS_FILE):
+                    try: shutil.copyfile(SETTINGS_FILE, SETTINGS_FILE + ".bak")       # the last good copy
+                    except OSError: pass
+                os.replace(tmp, SETTINGS_FILE); return
+            except PermissionError: time.sleep(0.15)       # the other copy of her is reading it right now
         os.replace(tmp, SETTINGS_FILE)
 
 def get(key, default=None):

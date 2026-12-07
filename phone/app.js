@@ -12,6 +12,7 @@ const store = {                                  // small settings kept on this 
 };
 const NAME = $("name").textContent.trim();
 let token = store.get("token", "");
+let newBubble = false;
 let busy = false, retry = null;
 
 // ------------------------------------------------------------------ pairing (the key arrives in the QR link: …/#pair=KEY)
@@ -93,11 +94,23 @@ async function send(text) {
   if (files.some((f) => f.uploading)) { hint("Wait a moment: still sending your file to the PC…"); return; }
   const sending = files.filter((f) => f.path);
   if (!text && sending.length) text = sending.length === 1 ? "What's this?" : "What are these?";
-  if (!text || busy) return;
+  if (!text) return;
+  if (busy) {                                                               // she's working: this goes into what she's doing
+    $("input").value = ""; grow(); addMsg("user", text);
+    try {
+      const r = await api("/api/chat", { text, attachments: [] });
+      const t = await r.text(); const ev = JSON.parse(t.split("\n")[0] || "{}");
+      sys(ev.type === "added" ? "She'll read that now." : "She'd just finished: send it again.");
+      if (ev.type === "added") newBubble = true;                            // her next words start a new reply under your message
+    } catch (e) { sys("Couldn't reach your PC: " + e.message); }
+    return;
+  }
   files = []; paintFiles();
-  busy = true; $("send").disabled = true; $("input").value = ""; grow();
+  busy = true; $("input").value = ""; grow();                            // Send stays on: you can add to it while she works
   addMsg("user", text + sending.map((f) => "\n📎 " + f.name).join("")); caption("“" + text + "”");
-  const bot = addMsg("bot", ""); const body = bot.querySelector(".body");
+  let bot = addMsg("bot", ""), body = bot.querySelector(".body"), shown = "";
+  newBubble = false;
+  const fresh = () => { if (newBubble) { newBubble = false; shown += body.textContent; bot = addMsg("bot", ""); body = bot.querySelector(".body"); } };
   setState("think", "thinking…");
   const talk = talker();                                                    // she reads it out as she writes it
   let answer = "", usedTool = false, failed = false;
@@ -115,22 +128,26 @@ async function send(text) {
         if (!line.trim()) continue;
         const ev = JSON.parse(line);
         if (ev.type === "text") {
+          if (ev.text.trim()) fresh();
           body.textContent += ev.text; caption(body.textContent); setState("speak", "answering…"); scroll(); talk.feed(ev.text);
-          if (prefs.speak && window.speechSynthesis) Avatar.setState("think"); else Avatar.speaking(true);   // her lips move with the voice when it's on
+          Avatar.setState("speak");                                         // writing isn't talking: her lips move only with her voice
         }
-        else if (ev.type === "tool") { toolLine(bot, ev); usedTool = true; setState("think", "using " + ev.name + "…"); Avatar.setState("work"); }
+        else if (ev.type === "tool") { fresh(); toolLine(bot, ev); usedTool = true; setState("think", "using " + ev.name + "…"); Avatar.setState("work"); }
+        else if (ev.type === "progress") { fresh(); progressLine(bot, ev.text); setState("think", ev.text.slice(0, 60)); }
         else if (ev.type === "result") { if (/^Error|didn't|couldn't/i.test(ev.text)) failed = true; }
         else if (ev.type === "confirm") { askConfirm(ev); }
         else if (ev.type === "error") { failed = true; body.classList.add("err"); body.textContent += (body.textContent ? "\n" : "") + ev.text; setState("error", "problem"); }
         else if (ev.type === "command") { bot.remove(); sys(ev.text); }
-        else if (ev.type === "done") { answer = ev.text; body.textContent = ev.text; caption(ev.text); }
+        else if (ev.type === "done") {                                    // (after a mid-answer message: only what came after it)
+          answer = ev.text; const t = shown && ev.text.startsWith(shown) ? ev.text.slice(shown.length).trimStart() : shown ? body.textContent : ev.text;
+          body.textContent = t; caption(t); }
       }
     }
     if (!document.querySelector(".dot.error")) setState("idle", "ready");
   } catch (e) {
     if (e.message !== "not paired") { body.classList.add("err"); body.textContent = "Couldn't reach your PC: " + e.message; setState("error", "can't reach your PC"); }
   } finally {
-    busy = false; $("send").disabled = false; scroll(); Avatar.speaking(false);
+    busy = false; scroll();                                               // (her lips follow her voice, not the writing)
     if (usedTool && !failed && answer) Avatar.setState("happy");
     talk.finish();
   }
@@ -153,13 +170,18 @@ $("no").onclick = () => answerConfirm(false);
 function addMsg(who, text) {
   const d = document.createElement("div"); d.className = "msg " + who;
   const w = document.createElement("span"); w.className = "who"; w.textContent = who === "user" ? "YOU" : NAME.toUpperCase();
+  const at = document.createElement("span"); at.className = "stamp";
+  at.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const b = document.createElement("div"); b.className = "body"; b.textContent = text;
-  d.append(w, b); $("chat").append(d); scroll(); return d;
+  d.append(w, at, b); $("chat").append(d); scroll(); return d;
 }
 function toolLine(bot, ev) {
   const t = document.createElement("div"); t.className = "tool";
   const args = Object.entries(ev.args || {}).map(([k, v]) => `${k}=${v}`).join(", ");
   t.textContent = "▸ using " + ev.name + (args ? " " + args : ""); bot.insertBefore(t, bot.querySelector(".body"));
+}
+function progressLine(bot, text) {
+  const t = document.createElement("div"); t.className = "tool"; t.textContent = "   " + text; bot.insertBefore(t, bot.querySelector(".body")); scroll();
 }
 function sys(text) { const d = document.createElement("div"); d.className = "msg sys"; d.textContent = text; $("chat").append(d); scroll(); }
 function scroll() { const c = $("chat"); c.scrollTop = c.scrollHeight; }
@@ -235,7 +257,7 @@ function talker() {
     u.rate = prefs.rate;
     u.onstart = () => { setState("speak", "speaking…"); Avatar.speaking(true); };
     u.onboundary = () => Avatar.pulse();
-    u.onend = u.onerror = () => { ended++; if (finished && ended >= said) done(); };
+    u.onend = u.onerror = () => { Avatar.speaking(false); ended++; if (finished && ended >= said) done(); };   // quiet between sentences
     speechSynthesis.speak(u);
   };
   const done = () => { Avatar.speaking(false); if (document.querySelector(".dot.error")) return; setState("idle", "ready"); if (prefs.convo && SR && window.isSecureContext) setTimeout(listen, 250); };

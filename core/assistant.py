@@ -10,7 +10,7 @@ assistant.py: one turn of the conversation, the part the chat window and the ter
 
 The brain may use skills several times in a row (up to tools.max_tool_rounds) before it answers.
 """
-import os, json, time, re, threading
+import queue, os, json, time, re, threading
 import config as C, logs, brain, router, history
 
 log = logs.get(__name__)
@@ -20,8 +20,22 @@ def system_prompt():
     where = ("every drive and folder on this PC (except Windows' own system folders)" if (C.get("tools.access") or "everything") == "everything"
              else ", ".join(C.allowed_folders()))
     notes = memory_text()
-    return (C.persona() + f"\n\nIt is now {now}. You may use {where}. You only change things on the PC by using a skill: "
+    try:
+        from tools import retro_tv
+        retro = "\n\n" + retro_tv.GUIDE.replace("{user}", C.get("user_name") or "the user")
+    except Exception: retro = ""
+    return (C.persona() + "\n\n" + MEDIA_FOCUS.replace("{user}", C.get("user_name") or "the user") + retro
+            + f"\n\nIt is now {now}. You may use {where}. You only change things on the PC by using a skill: "
             "never say something is done unless a skill did it and said so." + (f"\n\nThings {C.get('user_name') or 'the user'} asked you to remember:\n{notes}" if notes else ""))
+
+# her main job, whatever the persona file says
+MEDIA_FOCUS = ("Your main job is {user}'s videos (movies, TV shows, cartoons) and music: finding, naming, sorting, "
+               "converting and cleaning them up. When you organize a folder, work on the video and music files and the "
+               "folders that hold them. Other files are only there because of a video or song: subtitles, posters, .nfo "
+               "and .txt files go with the video next to them or onto the Delete list. Don't sort, rename or report on "
+               "documents, pictures or other files unless {user} asks for that by name. A name is the title (and year): "
+               "everything after the first release tag (1080p, DVDRip, x264, BluRay…) is the uploader or more tags, "
+               "even words you don't recognise.")
 
 def memory_text():
     try:
@@ -37,10 +51,30 @@ def strip_think(text):
     text = THINK.sub("", text or "")
     if "</think>" in text: text = text.rsplit("</think>", 1)[1]
     if "<think>" in text: text = text.split("<think>", 1)[0]
+    text = re.sub(r"\s*\[Skills I used for this:[^\]]*\]?", "", text)          # never her words, even if she copies one
     return text.lstrip()
 # words that say something was done on the PC. If she says one of these but used no skill, nothing actually happened.
 CLAIM = re.compile(r"\b(?:i'?ve|i have|done|all set|finished|renamed|moved|deleted|removed|converted|created|made the|opened|launched|"
                    r"organi[sz]ed|sorted|tidied|rolled|flipped|set (?:a|the|your|up) (?:reminder|timer|alarm)|saved|remembered|copied)\b", re.I)
+# "No, I haven't done it yet", "Would you like me to…": not a claim that it's done
+NOT_DONE = re.compile(r"\b(?:haven'?t|have not|hasn'?t|not yet|didn'?t|did not|can'?t|cannot|couldn'?t|wasn'?t able|won'?t|"
+                      r"would you like|should i|shall i|do you want|want me to|let me know if)\b", re.I)
+# "Next, I'll move them…", "Let's begin by…": a promise to act. If she ends her turn on one, nothing happens at all.
+PROMISE = re.compile(r"\b(?:i'?ll|i will|i'?m going to|i am going to|i'?m about to|let me(?! know)|let'?s (?:begin|start|proceed|go|get|move|now)|"
+                     r"next,? i|now,? i|i'?m (?:now |currently )?(?:working on|going through|checking|looking|moving|organi[sz]ing|sorting|"
+                     r"renaming|starting)|i can (?:now )?(?:start|begin|proceed)|starting with|i need to (?:look|check|move|go|find))\b", re.I)
+NOT_A_PROMISE = re.compile(r"\b(?:i'?ll|i will) (?:let you know|tell you|keep you|report|wait|be here)[^.!?]*|"
+                           r"(?:would you like|should i|shall i|do you want|want me to|is that ok|okay\?|ok\?)[^.!?]*\?", re.I)
+KEEP_GOING = ("(Checker: you said what you'd do next, then stopped without using a skill, so nothing is happening on the PC "
+              "and the user is waiting. Don't describe it again: call the skill that does it now. If no skill can do it, say "
+              "plainly which part you can't do and why. Never end a reply on a promise.)")
+
+def promised(said):
+    """did she end on a promise to act ('Next, I'll move them') rather than an answer or a question to the user?"""
+    if re.search(r"\?\W*$", (said or "").strip()): return False          # she ended by asking the user something: fine
+    t = NOT_A_PROMISE.sub(" ", said or "")
+    return bool(PROMISE.search(t))
+
 NUDGE = ("(Checker: you said it was done, but you didn't use any skill, so nothing happened on the PC. "
          "Use the right skill now to actually do it. If no skill can do it, say plainly that you can't, and why.)")
 
@@ -48,21 +82,18 @@ NUDGE = ("(Checker: you said it was done, but you didn't use any skill, so nothi
 CORRECTION = re.compile(r"\b(?:no|nope|nah|wrong|not (?:what|that|right|it)|that'?s not|isn'?t right|undo|put (?:it|them|that|everything) back|"
                         r"instead|redo|do it again|try again|fix (?:it|that|this)|you (?:didn'?t|did not|missed|forgot|messed)|"
                         r"i (?:meant|said|wanted|asked)|should(?:n'?t)? (?:be|have)|stop doing|don'?t do)\b", re.I)
-CORRECTING = ("The user is correcting what you did last time. Look at your previous answer and the [Skills I used for this: …] note "
-              "under it to see exactly what you did. Then: 1) say in one short sentence what you got wrong; 2) if files were moved or "
+CORRECTING = ("The user is correcting what you did last time. Look at the skills you used last time (the skill calls and "
+              "their results just before your last answer) to see exactly what you did. Then: 1) say in one short sentence what you got wrong; 2) if files were moved or "
               "renamed the wrong way, use undo_last_organize first (it also undoes renames); 3) redo it the way they want with the "
               "right skill; 4) if it's a lasting preference (a naming style, where things go), save it with remember or add_sort_rule "
               "so you get it right next time. If you can't tell what they want instead, ask one short question; don't guess again.")
 ALWAYS_ON_CORRECTION = ["undo_last_organize", "organize_history", "add_sort_rule", "remember"]
 
 def summarise_actions(done):
-    """one line per skill: name(args) -> the start of what it said (kept in history so she can see what she did)"""
-    parts = []
-    for name, args, result in done:
-        a = ", ".join(f'{k}="{str(v)[:120]}"' for k, v in (args or {}).items())
-        r = " ".join(str(result).split())[:240]
-        parts.append(f"{name}({a}) -> {r}")
-    return "; ".join(parts)[:2000]
+    """the skills used this turn, for history: [{name, args, result}] (results shortened)"""
+    if not done: return ""
+    return json.dumps([{"name": n, "args": {k: (v if isinstance(v, (bool, int, float)) else str(v)[:300]) for k, v in (a or {}).items()},
+                        "result": " ".join(str(r).split())[:700]} for n, a, r in done[-12:]])
 
 # how a brain sounds when it's reasoning to itself instead of talking to you ("Okay, let's see. Steve wants… the user…")
 REASONING = re.compile(r"^\s*(?:okay|ok|alright|all right|hmm+|so|well|first|wait|now|let me|let's|let us|the user|"
@@ -113,11 +144,40 @@ class ThinkFilter:
         out = "" if self.inside else self.buf; self.buf = ""; return out
 
 _turn = threading.Lock()            # one question at a time, whether it comes from the PC window or the phone
+_inbox = queue.Queue()              # what the user sends while she's still working on the last thing
+
+def busy(): return _turn.locked()
+
+_on_interrupt = []                  # e.g. close an open "Allow this?" box (sending a message instead of answering = No)
+
+def on_interrupt(fn): _on_interrupt.append(fn)
+
+def add_while_busy(text):
+    """the user sent another message while she works: she reads it at the next chance (her writing stops there, a long
+    lookup stops before anything moves), together with what she's done so far. False if she isn't busy (send it normally)."""
+    if not busy(): return False
+    _inbox.put(str(text)); brain.interrupt(); log.info("message while busy: %r", str(text)[:200])
+    for fn in list(_on_interrupt):
+        try: fn()
+        except Exception: log.exception("interrupt listener")
+    return True
+
+def _take_inbox():
+    got = []
+    while True:
+        try: got.append(_inbox.get_nowait())
+        except queue.Empty: break
+    return got
+
+INTERRUPTED = ("(The user sent this while you were working, so what you were writing was cut off. Read it, then carry on "
+               "with it in mind: change course if it says to, or answer it. Don't start over and don't repeat what's done.)\n\n")
 
 def respond(text, confirm=None, brain_chat=None, attachments=None):
     """text: what the user said; attachments: paths of pictures / documents they gave with it"""
     if not _turn.acquire(timeout=90):
         yield "error", "I'm still busy with another question. Try again in a moment."; return
+    _take_inbox()                                                  # nothing left over from before belongs to this question
+    brain._stop["now"] = False                                     # nor a Stop pressed after the last one ended
     try:
         if attachments:
             import attachments as A
@@ -128,6 +188,11 @@ def respond(text, confirm=None, brain_chat=None, attachments=None):
                 log.exception("attachments"); yield "error", f"I couldn't open what you attached: {e}"; return
             yield "result", {"name": "attachments", "result": "ok"}
         yield from _respond(text, confirm, brain_chat)
+        for _ in range(5):                                         # sent just as she finished (or during a plan): answer it now
+            more = _take_inbox()
+            if not more: break
+            yield "text", "\n"
+            yield from _respond("\n".join(more), confirm, brain_chat)
     finally: _turn.release()
 
 # ---------------------------------------------------------------- big jobs, one step at a time
@@ -153,14 +218,28 @@ def _step_prompt(text, steps, i, results):
             "describe it). When it's done, say in one or two sentences what happened. If it can't be done, say why in one sentence.")
 
 # ---------------------------------------------------------------- one turn
+def _add_user(messages, text):
+    if messages and messages[-1]["role"] == "user": messages[-1]["content"] = (messages[-1]["content"] or "") + "\n\n" + text
+    else: messages.append({"role": "user", "content": text})
+
 def _work(messages, offered, chat, confirm, local, st):
     """the brain and its skills, round after round, until it answers. st collects: answer, skills, plan (if it made one)"""
     used = nudged = rethought = False
     rounds = C.get("tools.max_tool_rounds", 5)
-    for round_ in range(rounds + 1):
+    steers = 0
+    for round_ in range(rounds + 1 + 3):
+        if round_ > rounds + steers: break
+        if st.get("steerable", True):
+            more = _take_inbox()
+            if more:
+                steers += 1; brain._stop["now"] = False
+                history.add("user", "\n".join(more))
+                _add_user(messages, INTERRUPTED + "\n".join(more)); used = used or bool(st["skills"])
+                yield "steered", more
+        elif not _inbox.empty(): return                             # a step of a plan: stop here, the plan gives way to the message
         calls, said = [], ""
         hide = ThinkFilter(hold=local)
-        for kind, value in chat(messages, offered if round_ < rounds else None):
+        for kind, value in chat(messages, offered if round_ < rounds + steers and st.get("repeats", 0) < 2 else None):
             if kind == "text":
                 said += value; shown = hide.feed(value)
                 if shown: yield "text", shown
@@ -182,15 +261,23 @@ def _work(messages, offered, chat, confirm, local, st):
             if call: st["salvaged"] = True; calls = [call]
         st["answer"] += said
         if calls: used = True
+        if not _inbox.empty() and st.get("steerable", True):         # a message came in while she wrote this: read it first
+            if said.strip(): messages.append({"role": "assistant", "content": said + " …"})
+            continue                                                 # (and don't run what she was about to: it may be what they're correcting)
         if not calls:
             if hide.reasoned and not rethought:              # it thought out loud and never got to an answer: one more go
                 rethought = True; log.warning("she thought out loud without answering; asking again")
                 messages.append({"role": "user", "content": RETHINK}); continue
-            if not used and not nudged and offered and CLAIM.search(said or ""):
+            if not used and not nudged and offered and CLAIM.search(said or "") and not NOT_DONE.search(said or ""):
                 nudged = True; log.warning("she said it was done without using a skill: %r", said[:200])
                 yield "text", "\n\n(Hold on: I hadn't actually done that yet. Doing it now…)\n"
                 messages.append({"role": "assistant", "content": said}); messages.append({"role": "user", "content": NUDGE})
                 st["answer"] = ""; continue
+            if offered and st.get("pushed", 0) < 2 and promised(said) and round_ < rounds:
+                st["pushed"] = st.get("pushed", 0) + 1; log.warning("she promised to act and stopped: %r", said[-200:])
+                yield "text", "\n\n(Keeping going…)\n"
+                messages.append({"role": "assistant", "content": said}); messages.append({"role": "user", "content": KEEP_GOING})
+                continue
             if hide.reasoned and not st["answer"].strip():
                 msg = "Sorry, I got tangled up thinking about that. Could you say it more simply, or one part at a time?"
                 st["answer"] = msg; yield "text", msg
@@ -199,11 +286,37 @@ def _work(messages, offered, chat, confirm, local, st):
                          "tool_calls": [{"id": c["id"], "type": "function",
                                          "function": {"name": c["name"], "arguments": json.dumps(c["args"])}} for c in calls]})
         for c in calls:
+            sig = c["name"] + json.dumps(c["args"], sort_keys=True, default=str)
+            if sig in st.setdefault("ran", {}):                   # the same skill with the same settings again: don't loop
+                repeats = st["repeats"] = st.get("repeats", 0) + 1
+                messages.append({"role": "tool", "tool_call_id": c["id"], "content":
+                                 f"(Not run again: you already did exactly this, and it said: {st['ran'][sig][:600]} Doing it again "
+                                 "won't change anything. Tell the user what happened, or try something different.)"})
+                continue
             yield "tool", {"name": c["name"], "args": c["args"]}
-            result = router.run(c["name"], c["args"], confirm)
+            result = None
+            for kind, value in _run_with_progress(c["name"], c["args"], confirm):
+                if kind == "progress": yield "progress", value
+                else: result = value
+            st["ran"][sig] = str(result)
             st["skills"].append((c["name"], c["args"], result))
             yield "result", {"name": c["name"], "result": result}
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": result})
+
+def _run_with_progress(name, args, confirm):
+    """run a skill on its own thread so the lines it reports while working reach the chat as they happen"""
+    q, box, end = queue.Queue(), {}, object()
+    def work():
+        router.listen_for_progress(q.put)
+        try: box["r"] = router.run(name, args, confirm)
+        except Exception as e: box["r"] = f"Error: {e}"
+        finally: router.listen_for_progress(None); q.put(end)
+    threading.Thread(target=work, name=f"skill {name}", daemon=True).start()
+    while True:
+        item = q.get()
+        if item is end: break
+        yield "progress", item
+    yield "result", box.get("r", "Error: the skill stopped without an answer.")
 
 # ---------------------------------------------------------------- when she works out what to do but runs out of room
 WINPATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<![\w.])/(?=\w))[^\n\"<>|?*]*")
@@ -273,9 +386,10 @@ def _respond(text, confirm=None, brain_chat=None):
             steps, results, parts = st["plan"], [], []
             yield "text", "Here's my plan:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1)) + "\n"
             for i, step in enumerate(steps, 1):
+                if not _inbox.empty(): yield "text", "\n(You sent a message, so I've stopped the plan here to read it.)"; break
                 if brain._stop["now"]: yield "text", "\n(Stopped.)"; break
                 yield "text", f"\n▸ Step {i} of {len(steps)}: {step}\n"
-                sub = {"answer": "", "skills": [], "plan": None, "asked": step + " " + text}
+                sub = {"answer": "", "skills": [], "plan": None, "asked": step + " " + text, "steerable": False}
                 msgs = _no_think([{"role": "system", "content": system_prompt() + "\n\n" + _step_prompt(text, steps, i, results)},
                                   {"role": "user", "content": step}])
                 tools = [o for o in (router.pick(step, context=text) if local and C.get("brain.pick_skills", True) else router.schemas())
@@ -291,6 +405,12 @@ def _respond(text, confirm=None, brain_chat=None):
     except Exception as e:
         log.exception("turn failed"); history.add_actions(summarise_actions(st["skills"])); yield "error", f"Something went wrong: {e}"; return
     answer = strip_think(st["answer"]).strip()
+    if not answer:                                    # the brain gave nothing back: say what happened rather than nothing
+        if st["skills"]:
+            n, _, r = st["skills"][-1]
+            answer = " ".join(str(r).split())[:600]
+        else: answer = "Sorry, my brain didn't give me an answer that time. Could you ask again, maybe a bit more simply?"
+        yield "text", answer
     history.add_actions(summarise_actions(st["skills"]))
     history.add("assistant", answer)
     yield "done", answer

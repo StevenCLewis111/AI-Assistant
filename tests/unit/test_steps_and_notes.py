@@ -40,7 +40,7 @@ def test_older_turns_are_condensed_into_notes():
     assert "Folder we've been working in: F:\\Videos\\Series\\Cartoons\\Family" in n
     assert "- Asked: rename the season folders" in n and "Did: name_seasons_and_episodes" in n and "think about this" not in n
     assert "number 5" not in n                                     # the last turns are given in full instead
-    assert len(history.for_brain(4)) == 4
+    assert len([m for m in history.for_brain(4) if m["role"] in ("user", "assistant") and not m.get("tool_calls")]) == 4
 
 def test_settings_from_before_see_fewer_messages_in_full():
     assert C._upgrade({"history_turns": 16})["history_turns"] == 6

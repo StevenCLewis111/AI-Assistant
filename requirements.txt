@@ -8,6 +8,7 @@ imageio-ffmpeg>=0.5  # FFmpeg for converting video and music (includes Intel Qui
 pillow-heif>=0.16   # reads iPhone HEIC photos
 mini-racer>=0.12   # runs phone/avatar.js so the PC window draws Scarlett exactly like the phone
 qrcode>=7.4        # the QR code you scan to pair your phone
+pyspellchecker>=0.8  # spell check in the message box (works offline)
 # for the tests
 pytest>=8
 mutagen            # reads and writes music tags (artist, song, genre) for Tidy media

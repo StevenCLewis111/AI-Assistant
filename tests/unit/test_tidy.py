@@ -40,48 +40,68 @@ def library(isolated, monkeypatch):
     songs = {("daft punk", "one more time"): {"artist": "Daft Punk", "title": "One More Time", "album": "Discovery", "genre": "Electronic"},
              ("queen", "bohemian rhapsody"): {"artist": "Queen", "title": "Bohemian Rhapsody", "album": "A Night at the Opera", "genre": "Rock"}}
     monkeypatch.setattr(L, "song", lambda a, t: songs.get((a.lower(), t.lower())))
+    monkeypatch.setattr(L, "album_details", lambda a, b: None)                               # (no network in tests)
     binned = []; monkeypatch.setattr(T, "recycle", lambda p, lib: (binned.append(os.path.basename(p)), os.remove(p), "Recycle Bin")[2])
     return d, binned
 
 def test_plan_then_run(library, isolated):
     d, binned = library
-    p = T.plan(str(d))
+    p = T.plan(str(d), {"only_unplayable": False})                                         # (convert everything, to test it)
     assert os.path.exists(d / "Pokemon S01M01.avi")                                        # planning moves nothing
     where = {os.path.basename(i["src"]): T.O._rel(p["library"], i.get("final") or i["dest"]) for i in p["items"] if i["kind"] != "junk"}
     sep = os.sep
-    assert where["Pokemon.S01E01.DVDRip.XviD-GROUP.avi"] == sep.join(["TV Shows", "Anime", "Pokémon", "Season 01", "Pokémon - S01E01 - Pokémon - I Choose You!.mp4"])
-    assert where["Pokemon S01M01.avi"] == sep.join(["TV Shows", "Anime", "Pokémon", "Season 01", "Pokémon - S01M01.mp4"])
-    assert where["The.Matrix.1999.1080p.BluRay.x264-RARBG.mkv"] == sep.join(["Movies", "Sci-Fi", "The Matrix (1999)", "The Matrix (1999).mp4"])
+    assert where["Pokemon.S01E01.DVDRip.XviD-GROUP.avi"] == sep.join(["TV Shows", "Anime", "Pokémon", "Pokémon Season 1", "Pokémon S01E01 - Pokémon - I Choose You!.mp4"])
+    assert where["Pokemon S01M01.avi"] == sep.join(["TV Shows", "Anime", "Pokémon", "Pokémon Season 1", "Pokémon S01M01.mp4"])
+    assert where["The.Matrix.1999.1080p.BluRay.x264-RARBG.mkv"] == sep.join(["Movies", "Sci-Fi", "The Matrix Movies", "01. The Matrix (1999).mp4"])
     assert "kids birthday party.avi" not in where and any("birthday" in u for u in p["unknown"])
     report = "\n".join(p["report"])
     assert "Season 1 is missing E02" in report and "season 2" in report.lower() and "S01M01" in report
     assert "The Matrix Reloaded (2003)" in report and "The Matrix Revolutions (2003)" in report
     # sorting: the season's movie comes after its episodes
-    s1 = sorted(n for n in where.values() if "Season 01" in n and n.endswith(".mp4")); assert s1[-1].endswith("S01M01.mp4")
+    s1 = sorted(n for n in where.values() if "Pokémon Season 1" in n and n.endswith(".mp4")); assert s1[-1].endswith("S01M01.mp4")
 
     job = jobs.submit("tidy test", lambda job: T.run(p, job), kind="tidy"); jobs.wait(job, 180)
     assert job.status == "done", job.message
     lib = p["library"]
-    ep1 = os.path.join(lib, "TV Shows", "Anime", "Pokémon", "Season 01", "Pokémon - S01E01 - Pokémon - I Choose You!.mp4")
+    ep1 = os.path.join(lib, "TV Shows", "Anime", "Pokémon", "Pokémon Season 1", "Pokémon S01E01 - Pokémon - I Choose You!.mp4")
     assert os.path.exists(ep1) and V.probe(ep1)["duration"] > 1.8
-    assert os.path.exists(os.path.join(lib, "TV Shows", "Anime", "Pokémon", "Season 01", "Pokémon - S01E01 - Pokémon - I Choose You!.srt"))
-    assert os.path.exists(os.path.join(lib, "Movies", "Sci-Fi", "The Matrix (1999)", "The Matrix (1999).mp4"))
-    song = os.path.join(lib, "Music", "Electronic", "Daft Punk", "Daft Punk - One More Time.mp3")
-    assert os.path.exists(song) and os.path.exists(os.path.join(lib, "Music", "Rock", "Queen", "Queen - Bohemian Rhapsody.mp3"))
+    assert os.path.exists(os.path.join(lib, "TV Shows", "Anime", "Pokémon", "Pokémon Season 1", "Pokémon S01E01 - Pokémon - I Choose You!.srt"))
+    assert os.path.exists(os.path.join(lib, "Movies", "Sci-Fi", "The Matrix Movies", "01. The Matrix (1999).mp4"))
+    song = os.path.join(lib, "Music", "Electronic", "Daft Punk", "Discovery", "01 - One More Time.mp3")
+    assert os.path.exists(song) and os.path.exists(os.path.join(lib, "Music", "Rock", "Queen", "A Night at the Opera", "Bohemian Rhapsody.mp3"))
     import mutagen; tags = mutagen.File(song, easy=True).tags
     assert tags["artist"] == ["Daft Punk"] and tags["genre"] == ["Electronic"]
     assert "Pokemon S01M01.avi" not in os.listdir(d) and os.path.exists(d / "kids birthday party.avi")      # unknown stays
-    assert {"Pokémon - S01M01.avi", "The Matrix (1999).mkv", "Daft Punk - One More Time.flac"} <= set(binned)    # originals recycled
+    assert {"Pokémon S01M01.avi", "01. The Matrix (1999).mkv", "01 - One More Time.flac"} <= set(binned)    # originals recycled
     assert "Recycle Bin" in job.message and os.path.exists(p["report_file"])
 
 def test_keep_originals_and_quality(library):
     d, binned = library
-    p = T.plan(str(d), {"recycle": False, "keep_quality": True, "music": False, "genres": False})
+    p = T.plan(str(d), {"recycle": False, "keep_quality": True, "music": False, "genres": False, "only_unplayable": False})
     where = {os.path.basename(i["src"]): i["final"] for i in p["items"] if i["kind"] in ("episode", "movie")}
-    assert where["The.Matrix.1999.1080p.BluRay.x264-RARBG.mkv"].endswith(os.path.join("Movies", "The Matrix (1999)", "The Matrix (1999) [1080p].mp4"))
+    assert where["The.Matrix.1999.1080p.BluRay.x264-RARBG.mkv"].endswith(os.path.join("Movies", "The Matrix Movies", "01. The Matrix (1999) [1080p].mp4"))
     job = jobs.submit("tidy", lambda job: T.run(p, job), kind="tidy"); jobs.wait(job, 180)
     assert job.status == "done" and not binned
 
 def test_song_names():
     assert T._from_name("x/01 - daft punk - one more time (Official Video) [320kbps].flac") == ("daft punk", "one more time")
     assert T._from_name("Music/Queen/A Night at the Opera/11 Bohemian Rhapsody.mp3") == ("Queen", "Bohemian Rhapsody")
+
+def test_in_chat_she_only_sorts_unless_asked_to_convert():
+    from tools import tidy as T
+    o = T._opts()
+    assert o["videos"] and o["music"] and o["genres"]
+    assert not (o["video_to_mp4"] or o["music_to_mp3"] or o["recycle"])
+    o = T._opts(convert_videos=True, recycle_originals="yes", genres=False)
+    assert o["video_to_mp4"] and o["recycle"] and not o["genres"] and not o["music_to_mp3"]
+    assert T._opts(recycle_originals=True)["recycle"] is False          # nothing converted, nothing to recycle
+    import router
+    props = router.TOOLS["tidy_media"]["schema"]["properties"]
+    assert {"convert_videos", "convert_music", "recycle_originals", "genres"} <= set(props)
+
+
+def test_only_what_the_emulator_cant_play_is_converted(library):
+    d, _ = library
+    p = T.plan(str(d), {"video_to_mp4": True, "music_to_mp3": True})                     # (only_unplayable is on by default)
+    conv = {os.path.basename(i["src"]): i.get("convert") for i in p["items"] if i["kind"] in ("episode", "movie", "song", "seriesmovie")}
+    assert not any(conv.values()), conv                                                    # avi, mkv, flac, wav all play there

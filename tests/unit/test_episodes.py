@@ -93,3 +93,48 @@ def test_checking_lists_what_doesnt_follow_the_format_and_changes_nothing(isolat
     assert "- Aaahh!!! Real Monsters" not in out
     names = [s["function"]["name"] for s in router.pick("look in F:\\Videos\\Family and make sure they all follow this format, tell me which ones do not meet this standard of naming")]
     assert "check_show_names" in names
+
+def test_inuyasha_numbered_through_the_series(isolated):
+    """InuYasha 001…167: 101 is episode 101, not S01E01; Season 2's E28… start again at E01 when asked"""
+    show = isolated / "Downloads" / "InuYasha"
+    for e in range(1, 28): make(show / "InuYasha Season 1" / f"Inuyasha - {e:03d}.mkv")
+    for e in range(28, 55): make(show / "InuYasha Season 2" / f"InuYasha S02E{e:02d}.mkv")
+    for e in range(101, 111): make(show / "InuYasha Season 4" / f"Inuyasha - {e:03d}.mkv")
+    for e in range(83, 101): make(show / "InuYasha Season 4" / f"Inuyasha - {e:03d}.mkv")
+    p = E.plan(str(show))
+    assert not p["clashes"] and not p["unsure"]
+    assert ("InuYasha Season 2", 28) in p["starts"] and ("InuYasha Season 4", 83) in p["starts"]
+    assert "restart_numbering" in router.run("name_seasons_and_episodes", {"folder": str(show / "InuYasha Season 2")}, confirm=lambda q: True)
+    asked = []
+    out = router.run("name_seasons_and_episodes", {"folder": str(show), "restart_numbering": True}, confirm=lambda q: asked.append(q) or True)
+    assert "Done" in out, out
+    s2 = sorted(os.listdir(show / "InuYasha Season 2"))
+    assert s2[0] == "InuYasha S02E01.mkv" and s2[-1] == "InuYasha S02E27.mkv" and len(s2) == 27
+    s4 = sorted(os.listdir(show / "InuYasha Season 4"))
+    assert s4[0] == "InuYasha S04E01.mkv" and s4[-1] == "InuYasha S04E28.mkv"          # 083 -> E01 … 110 -> E28
+    assert sorted(os.listdir(show / "InuYasha Season 1"))[0] == "InuYasha S01E01.mkv"
+    router.run("undo_last_organize", {})
+    assert "InuYasha S02E28.mkv" in os.listdir(show / "InuYasha Season 2")
+
+def test_codes_still_work_for_aladdin(isolated):
+    s = isolated / "Downloads" / "Aladdin" / "Aladdin Season 1"
+    for e in (101, 102, 103, 104): make(s / f"{e}.avi")
+    out = router.run("name_seasons_and_episodes", {"folder": str(s)}, confirm=lambda q: True)
+    assert sorted(os.listdir(s)) == [f"Aladdin S01E0{i}.avi" for i in range(1, 5)], out
+
+def test_names_can_swap_places(isolated):
+    s = isolated / "Downloads" / "Show" / "Show Season 2"
+    make(s / "Show S02E02.mkv", b"was two"); make(s / "Show S02E03.mkv", b"was three")
+    out = router.run("name_seasons_and_episodes", {"folder": str(s), "restart_numbering": True}, confirm=lambda q: True)
+    assert open(s / "Show S02E01.mkv", "rb").read() == b"was two" and open(s / "Show S02E02.mkv", "rb").read() == b"was three", out
+
+def test_moving_extras_can_take_subtitles_too(isolated):
+    v = isolated / "Downloads" / "Videos" / "InuYasha" / "InuYasha Season 1"
+    for n in ("InuYasha S01E01.mkv", "InuYasha S01E01.srt", "poster.jpg", "InuYasha S01E01.nfo"): make(v / n)
+    dest = isolated / "Downloads" / "Delete"
+    router.run("move_extras_out", {"folder": str(isolated / "Downloads" / "Videos"), "to": str(dest)}, confirm=lambda q: True)
+    assert sorted(os.listdir(v)) == ["InuYasha S01E01.mkv", "InuYasha S01E01.srt"]            # subtitles stay unless asked
+    asked = []
+    router.run("move_extras_out", {"folder": str(isolated / "Downloads" / "Videos"), "to": str(dest), "what": "all, subtitles"},
+               confirm=lambda q: asked.append(q) or True)
+    assert os.listdir(v) == ["InuYasha S01E01.mkv"] and "1 subtitle file(s)" in asked[0]

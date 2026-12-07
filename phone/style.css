@@ -116,3 +116,6 @@ input[type=range]::-moz-range-thumb { width: 32px; height: 32px; border: 0; back
 .files { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 0; }
 .files .chip { font-size: 13px; min-height: 34px; }
 #clip { font-size: 20px; }
+
+.msg .stamp { margin-left: 8px; font-size: 11px; opacity: 0.6; }
+.msg .who { display: inline-block; }

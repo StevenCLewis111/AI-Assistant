@@ -20,19 +20,39 @@ def list_folder(folder):
              f"{'' if e.is_dir() else ', ' + _size(e.stat().st_size)})" for e in items]
     return f"{d} ({len(lines)} shown):\n" + "\n".join(lines) if lines else f"{d} is empty."
 
-@tool("find_files", "Find files by name pattern, e.g. *.pdf or *invoice*, inside a folder and its subfolders.",
-      {"pattern": "A name pattern like *.pdf", "folder": "Where to look (default: documents)"})
+def _patterns(pattern):
+    """'*.jpg, *.nfo; srt' -> ['*.jpg', '*.nfo', '*.srt'] (several at once; a bare extension means every file of that type)"""
+    out = []
+    for p in re.split(r"[,;|]+|\s+(?:or|and)\s+|\s+(?=\*|\.)", str(pattern or "")):
+        p = p.strip().strip("'\"").lower()
+        if not p: continue
+        if re.fullmatch(r"\.?[a-z0-9]{1,5}", p): p = "*." + p.lstrip(".")
+        out.append(p)
+    return out or ["*"]
+
+@tool("find_files", "Find files by name, e.g. *.pdf or *invoice*, inside a folder and all its subfolders. Several at once: "
+      "'*.jpg, *.png, *.nfo'. Gives how many there are and lists them.",
+      {"pattern": "One or more name patterns, e.g. *.pdf or '*.jpg, *.nfo, *.srt'", "folder": "Where to look (default: documents)"})
 def find_files(pattern, folder="documents"):
     try: d = resolve(folder)
     except NotAllowed as e: return str(e)
-    hits, t0 = [], time.time()
+    pats = _patterns(pattern)
+    hits, total, t0, cut = [], {}, time.time(), False
     for root, dirs, files in os.walk(d):
         dirs[:] = [x for x in dirs if not x.startswith(".")]
         for f in files:
-            if fnmatch.fnmatch(f.lower(), pattern.lower()): hits.append(os.path.join(root, f))
-        if len(hits) >= 50 or time.time() - t0 > 10: break
-    hits.sort(key=os.path.getmtime, reverse=True)
-    return "\n".join(hits) if hits else f"No files matching {pattern} in {d}."
+            low = f.lower()
+            m = next((p for p in pats if fnmatch.fnmatch(low, p)), None)
+            if m:
+                total[m] = total.get(m, 0) + 1
+                if len(hits) < 60: hits.append(os.path.join(root, f))
+        if time.time() - t0 > 30: cut = True; break
+    if not total: return f"No files matching {', '.join(pats)} in {d}."
+    hits.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0, reverse=True)
+    n = sum(total.values())
+    head = f"Found {n} file(s) in {d}: " + ", ".join(f"{v} {k}" for k, v in sorted(total.items(), key=lambda x: -x[1]))
+    if cut: head += " (stopped looking after 30 seconds; there may be more)"
+    return head + "\n" + "\n".join(hits) + (f"\n… and {n - len(hits)} more" if n > len(hits) else "")
 
 @tool("read_text_file", "Read a text file (txt, md, py, csv, json, log ...) so you can summarise or explain it. Long files are cut short.",
       {"path": "Full path of the file"})

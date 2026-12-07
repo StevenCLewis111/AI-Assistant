@@ -21,6 +21,7 @@ _stop = {"now": False}
 class BrainError(RuntimeError): pass
 
 def stop(): _stop["now"] = True          # the Stop button: the current answer ends at the next piece
+def interrupt(): _stop["now"] = True     # a message sent while she works: cut what she's writing, so she reads it straight away
 
 def describe():
     e = C.get("brain.engine")
@@ -139,6 +140,10 @@ def _ollama(messages, tools):
             "think": bool(C.get("brain.thinking", False)) or think_mode() == "separate",
             "options": {"num_ctx": int(C.get("brain.context", 8192)), "temperature": C.get("brain.temperature", 0.6),
                         "num_predict": C.get("brain.max_tokens", 2048)}}
+    try:
+        import speed
+        if speed.brain_threads(): body["options"]["num_thread"] = speed.brain_threads()     # gentle: half the cores
+    except Exception: pass
     if tools: body["tools"] = tools
     log.debug("request to %s: %s", base, json.dumps(body)[:4000])
     try: resp = _post_stream(base + "/api/chat", body, {})
@@ -221,6 +226,10 @@ def to_anthropic(messages, tools):
                 blocks.append({"type": "tool_use", "id": tc["id"], "name": tc["function"]["name"],
                                "input": json.loads(tc["function"]["arguments"] or "{}")})
             out.append({"role": "assistant", "content": blocks})
+        elif m["role"] == "user" and out and out[-1]["role"] == "user":       # two user turns in a row (a message sent while
+            prev = out[-1]["content"]                                           # she was working): one turn, as Claude needs
+            if isinstance(prev, str): prev = [{"type": "text", "text": prev}] if prev else []
+            out[-1]["content"] = prev + [{"type": "text", "text": m.get("content") or ""}]
         else:
             out.append({"role": m["role"], "content": m.get("content") or ""})
     atools = [{"name": t["function"]["name"], "description": t["function"]["description"],

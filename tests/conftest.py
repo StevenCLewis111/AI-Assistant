@@ -24,4 +24,20 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(everyday, "_rem_path", lambda: str(tmp_path / "reminders.json"))
     import phone_server                                           # the 3D model goes in the test folder, not the app
     monkeypatch.setattr(phone_server, "MODEL", str(tmp_path / "avatar" / "scarlett.glb"))
+    from tools import media                                       # looked-up titles too (never the app's own logs folder)
+    monkeypatch.setattr(media, "_cache_path", lambda: str(tmp_path / "media_cache.json")); media._cache = None
+    from tools import library                                     # her catalog and its covers
+    monkeypatch.setattr(library, "_db_path", lambda: str(tmp_path / "library.db"))
+    monkeypatch.setattr(library, "covers_dir", lambda: str(tmp_path / "covers"))
+    from tools import title_index                                 # her list of every movie and show (none in tests unless made)
+    monkeypatch.setattr(title_index, "_path", lambda: str(tmp_path / "titles.db"))
+    from tools import name_tags                                   # uploader names she learned (kept in each test's own settings)
+    name_tags._learned = None
+    import cleanup                                                # which kinds of leftovers you tick on the Delete list
+    monkeypatch.setattr(cleanup, "_prefs_path", lambda: str(tmp_path / "cleanup_prefs.json"))
+    import learn                                                  # what she learned from your edits on the Review page
+    monkeypatch.setattr(learn, "_path", lambda: str(tmp_path / "learned_edits.json"))
+    import jobs                                                   # unfinished conversions are written down here, not in the app
+    monkeypatch.setattr(jobs, "_pending_path", lambda: str(tmp_path / "pending_jobs.json"))
     yield home
+    media._cache = None

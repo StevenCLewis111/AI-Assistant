@@ -23,7 +23,7 @@ def call(url, body=None, key=None):
 
 def test_serves_the_app_without_a_key(phone):
     html = call(phone + "/").read().decode()
-    assert "<title>Scarlett</title>" in html and "/app.js" in html
+    assert "<title>The Scarlett Witch</title>" in html and "/app.js" in html
     assert call(phone + "/manifest.webmanifest").headers["Content-Type"] == "application/manifest+json"
     assert call(phone + "/fonts/CourierPrime-Bold.ttf").status == 200
     for sneaky in ("/../config/settings.json", "/..%2fconfig/settings.json", "/fonts/../../config/settings.json"):
@@ -36,7 +36,7 @@ def test_api_needs_the_pairing_key(phone):
     with pytest.raises(urllib.error.HTTPError) as e: call(phone + "/api/status", key="wrong")
     assert e.value.code == 401
     s = json.load(call(phone + "/api/status", key=C.get("phone.token")))
-    assert s["name"] == "Scarlett" and "lock_pc" in s["skills"]
+    assert s["name"] == "The Scarlett Witch" and "lock_pc" in s["skills"]
 
 def test_pairing_link_carries_the_key(phone):
     assert phone_server.pairing_link() == f"https://my-pc.tail1234.ts.net/#pair={C.get('phone.token')}"
@@ -73,7 +73,7 @@ def test_allow_this_is_answered_on_the_phone(phone, monkeypatch, answer):
         if ev["type"] == "confirm":
             assert ev["question"] == "test only?"
             threading.Thread(target=lambda: call(phone + "/api/confirm", {"id": ev["id"], "yes": answer}, key)).start()
-    assert events[-1]["text"] == ("zapped" if answer else "The user said no, so it wasn't done.")
+    assert events[-1]["text"] == ("zapped" if answer else "The user pressed No on \"Allow this?\", so it wasn't done.")
     assert ran == ([1] if answer else [])
     router.TOOLS.pop("zap_test")
 

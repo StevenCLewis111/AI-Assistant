@@ -6,9 +6,9 @@ Left: Scarlett, live, in the look being made (Body / Face). Right: "Start from" 
 for Body, Face, Eyes, Hair, Makeup, Outfit, Extras and Realistic 3D. Every change shows at once and is saved.
 """
 import os, json, random, threading, tkinter as tk
-from tkinter import colorchooser, filedialog, simpledialog, messagebox
+import sheet                                                     # pop-ups inside her window
 import config as C, logs
-import theme as T, avatar as A, skin
+import theme as T, avatar as A, skin, fit
 
 log = logs.get(__name__)
 REALISTIC = "3D model"
@@ -19,14 +19,15 @@ class LookPage:
         self.opts, self.default, self.presets = None, {}, {}
         self.look, self.undo, self.group, self.view, self._save_after = {}, [], "Hair", "full", None
         self.helper = A.Helper()
-        top = tk.Frame(page); top.pack(fill="x"); app._bg(top)
-        T.Button(top, "‹ Back", self.back).pack(side="left")
-        T.Label(top, "Change her look", kind="title").pack(side="left", padx=12)
-        self.status = T.Label(top, "", kind="muted"); self.status.pack(side="left")
-        T.Button(top, f"Back to {self.name}", self.reset).pack(side="right")
-        T.Button(top, "Save this look…", self.save_as, kind="go").pack(side="right", padx=8)
-        T.Button(top, "🎲 Random", self.randomize).pack(side="right")
-        T.Button(top, "↶ Undo", self.do_undo).pack(side="right", padx=8)
+        top = tk.Frame(page); top.pack(fill="x"); app._bg(top)                 # wraps onto a second line rather than squeezing
+        T.Button(top, "‹ Back", self.back)
+        T.Label(top, "Change her look", kind="title")
+        self.status = T.Label(top, "", kind="muted", width=8, anchor="w")
+        T.Button(top, "↶ Undo", self.do_undo)
+        T.Button(top, "🎲 Random", self.randomize)
+        T.Button(top, "Save this look…", self.save_as, kind="go")
+        T.Button(top, f"Back to {self.name}", self.reset)
+        fit.wrap(top, padx=8)
 
         body = tk.Frame(page); body.pack(fill="both", expand=True, pady=(10, 0)); app._bg(body)
         left = T.Panel(body, pad=0, inner=True); left.pack(side="left", fill="y")
@@ -65,7 +66,7 @@ class LookPage:
     def _poll(self):
         self.helper.poll()
         if self.helper.error and self.opts is None:
-            self.loading.configure(text=f"Her options didn't load ({self.helper.error}). Run setup.bat, then restart.")
+            self.loading.configure(text=f"Her options didn't load ({self.helper.error}). Run setup.bat, then restart.", wraplength=420, justify="left")
         try: self.page.after(60, self._poll)
         except tk.TclError: pass
 
@@ -120,14 +121,16 @@ class LookPage:
 
     def save_as(self):
         saved = dict(C.get("avatar.saved") or {})
-        name = simpledialog.askstring("Save this look", "Name this look:", initialvalue=f"My look {len(saved) + 1}", parent=self.page)
-        if not name or not name.strip(): return
-        saved[name.strip()[:30]] = self.diff(); C.set("avatar.saved", saved); self.paint_presets()
-        self.status.configure(text=f'saved "{name.strip()[:30]}" ✓')
+        def named(name):
+            if not name or not name.strip(): return
+            mine = dict(C.get("avatar.saved") or {}); mine[name.strip()[:30]] = self.diff(); C.set("avatar.saved", mine); self.paint_presets()
+            self.status.configure(text=f'saved "{name.strip()[:30]}" ✓')
+        sheet.ask_text(self.app, "Save this look", "Name this look:", named, initial=f"My look {len(saved) + 1}", ok="Save")
 
     def delete_saved(self, name):
-        if not messagebox.askyesno("Delete this look?", f'Delete "{name}"?', parent=self.page): return
-        saved = dict(C.get("avatar.saved") or {}); saved.pop(name, None); C.set("avatar.saved", saved); self.paint_presets()
+        def yes():
+            saved = dict(C.get("avatar.saved") or {}); saved.pop(name, None); C.set("avatar.saved", saved); self.paint_presets()
+        sheet.confirm(self.app, "Delete this look?", f'Delete "{name}"?', yes, yes="Delete", danger=True)
 
     def do_undo(self):
         if self.undo: self.change(self.undo.pop(), remember=False); self.paint_group()
@@ -147,7 +150,8 @@ class LookPage:
     def paint_tabs(self):
         for w in self.tabs.winfo_children(): w.destroy()
         for g in self.opts["groups"] + [REALISTIC]:
-            b = T.Button(self.tabs, g, lambda g=g: self.pick_group(g), kind="tab"); b.pack(side="left", padx=(0, 3)); b.set_active(g == self.group)
+            b = T.Button(self.tabs, g, lambda g=g: self.pick_group(g), kind="tab"); b.set_active(g == self.group)
+        fit.wrap(self.tabs, padx=4)                                             # all of them showing, on two lines if need be
 
     def pick_group(self, g): self.group = g; self.paint_tabs(); self.paint_group(keep_place=False)
 
@@ -206,8 +210,7 @@ class LookPage:
         self._save_soon(); self.paint_group()
 
     def any_colour(self, key, cur):
-        got = colorchooser.askcolor(color=cur, parent=self.page, title="Pick any colour")
-        if got and got[1]: self.set(key, got[1].lower())
+        sheet.pick_color(self.app, "Pick any colour", cur, lambda c: c and self.set(key, c.lower()))
 
     # ---------------------------------------------------------------- the realistic 3D model
     def paint_realistic(self):
@@ -231,17 +234,19 @@ class LookPage:
 
     def choose_glb(self):
         import phone_server
-        path = filedialog.askopenfilename(parent=self.page, title="Her 3D model", filetypes=[("3D model (GLB)", "*.glb"), ("All files", "*.*")])
-        if not path: return
-        try:
-            with open(path, "rb") as f: data = f.read()
-            if len(data) > phone_server.MODEL_MAX: raise ValueError("That model is over 120 MB.")
-            phone_server.save_model(data); self.status.configure(text="3D model saved ✓")
-        except (OSError, ValueError) as e: messagebox.showerror("Her 3D model", str(e), parent=self.page)
-        self.paint_group()
+        def got(path):
+            if not path: return
+            try:
+                with open(path, "rb") as f: data = f.read()
+                if len(data) > phone_server.MODEL_MAX: raise ValueError("That model is over 120 MB.")
+                phone_server.save_model(data); self.status.configure(text="3D model saved ✓")
+            except (OSError, ValueError) as e: sheet.info(self.app, "Her 3D model", str(e))
+            self.paint_group()
+        sheet.choose_files(self.app, "Her 3D model (.glb)", got, patterns=("*.glb",), ok="Use this model")
 
     def remove_glb(self):
         import phone_server
-        if not messagebox.askyesno("Remove the 3D model?", "Remove her 3D model from this PC? (The cartoon stays.)", parent=self.page): return
-        if os.path.exists(phone_server.MODEL): os.remove(phone_server.MODEL)
-        C.set("avatar.mode", "cartoon"); self.paint_group()
+        def yes():
+            if os.path.exists(phone_server.MODEL): os.remove(phone_server.MODEL)
+            C.set("avatar.mode", "cartoon"); self.paint_group()
+        sheet.confirm(self.app, "Remove the 3D model?", "Remove her 3D model from this PC? (The cartoon stays.)", yes, yes="Remove", danger=True)

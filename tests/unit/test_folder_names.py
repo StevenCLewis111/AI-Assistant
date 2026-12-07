@@ -7,7 +7,7 @@ from tools import folder_names as F, media as M, organize as O
 router.load_all()
 
 @pytest.mark.parametrize("raw,want", [
-    ("the_simpsons_(1989-2024)_[Complete.Series].1080p-GRP", "The Simpsons"), ("Tom.and.Jerry.1940-1958.DVDRip.XviD", "Tom And Jerry"),
+    ("the_simpsons_(1989-2024)_[Complete.Series].1080p-GRP", "The Simpsons"), ("Tom.and.Jerry.1940-1958.DVDRip.XviD", "Tom and Jerry"),
     ("SpongeBob SquarePants [Complete Series]", "SpongeBob SquarePants"), ("avatar the last airbender 2005-2008 1080p", "Avatar The Last Airbender"),
     ("Looney Tunes Golden Collection", "Looney Tunes Golden Collection"), ("Rugrats - The Complete Series", "Rugrats"),
     ("Recess.S01-S06.DVDRip", "Recess"), ("The.Complete.Collection.Of.Garfield", "Garfield"), ("hey arnold! 1996", "Hey Arnold!"),

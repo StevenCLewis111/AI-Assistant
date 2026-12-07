@@ -11,15 +11,16 @@ subtitles keep following their episode, it shows the whole plan first, and "undo
 import os, re, json, time
 import logs
 from router import tool, Skip
+import router
 from tools.safe_paths import resolve
 from tools import media as M, organize as O
 
 log = logs.get(__name__)
 
 SEASON = re.compile(r"(?:^|[\s._\-\[(])(?:season|series|saison|staffel|temporada|s)[\s._\-]*0*(\d{1,2})(?!\d)", re.I)
-SXE = [re.compile(r"(?<![a-z0-9])s(\d{1,2})[\s._\-]*e(\d{1,3})(?:[\s._\-]*(?:-|e)[\s._\-]*e?(\d{1,3}))?(?!\d)", re.I),
+SXE = [re.compile(r"(?<![a-z0-9])s(\d{1,2})[\s._\-]*e(\d{1,4})(?:[\s._\-]*(?:-|e)[\s._\-]*e?(\d{1,3}))?(?!\d)", re.I),
        re.compile(r"(?<!\d)(\d{1,2})x(\d{2,3})(?:[\s._\-]*(?:-|x)?(\d{2,3}))?(?!\d)", re.I)]
-EP_WORD = re.compile(r"(?<![a-z])(?:episode|ep|e|part|pt)[\s._\-#]*0*(\d{1,3})(?!\d)", re.I)
+EP_WORD = re.compile(r"(?<![a-z])(?:episode|ep|e|part|pt)[\s._\-#]*0*(\d{1,4})(?!\d)", re.I)
 LEADING = re.compile(r"^\D{0,40}?(?<![a-z0-9])0*(\d{1,4})(?=[a-d]?(?:[\s._\-)\]]|$))", re.I)
 PART = re.compile(r"(?:(?<=\d)([a-d])(?=[\s._\-)\]]|$))|(?:(?<![a-z])(?:part|pt)[\s._\-]*0*([1-9])(?!\d))", re.I)
 
@@ -36,13 +37,21 @@ def part_of(filename, show=""):
     if not m: return None
     return "abcd".index(m.group(1).lower()) + 1 if m.group(1) else int(m.group(2))
 
-def season_of(name):
-    """the season number in a folder name ('Season 1', 'S02', 'Show Season 03 (1995)'), or None"""
-    m = SEASON.search(name)
-    return int(m.group(1)) if m else None
+WORD_NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+                                             "fifteen sixteen seventeen eighteen nineteen twenty".split())}
+SPECIALS = re.compile(r"^\s*(?:specials?|extras? episodes|ovas?|season\s*0+)\s*$", re.I)
 
-def episode_of(filename, season=None, show=""):
-    """(season, [episodes]) from a video's file name, or None when it can't be told"""
+def season_of(name):
+    """the season number in a folder name ('Season 1', 'S02', 'Show Season 03 (1995)', 'Season One'), 0 for 'Specials', or None"""
+    if SPECIALS.match(name): return 0
+    m = SEASON.search(name)
+    if m: return int(m.group(1))
+    m = re.search(r"(?:^|[\s._\-\[(])(?:season|series)[\s._\-]+(" + "|".join(WORD_NUMBERS) + r")(?![a-z])", name, re.I)
+    return WORD_NUMBERS[m.group(1).lower()] if m else None
+
+def episode_of(filename, season=None, show="", codes=True):
+    """(season, [episodes]) from a video's file name, or None when it can't be told.
+    codes=False: numbers like 101 are whole episode numbers (counted through the whole series), not season 1 episode 01"""
     stem = os.path.splitext(filename)[0]
     if show: stem = _strip_show(stem, show)                     # the show's own name can hold numbers ("24", "Futurama 3000")
     for rx in SXE:
@@ -57,7 +66,7 @@ def episode_of(filename, season=None, show=""):
     m = LEADING.search(no_season)
     if m and season is not None:
         n = m.group(1)
-        if len(n) >= 3 and n.startswith(str(season)) and int(n[len(str(season)):] or 0) > 0:   # "101" in Season 1 = episode 1
+        if codes and len(n) >= 3 and n.startswith(str(season)) and int(n[len(str(season)):] or 0) > 0:   # "101" in Season 1 = episode 1
             return season, [int(n[len(str(season)):])]
         if len(n) <= 3: return season, [int(n)]
     p = M.parse(os.path.join("x", filename)) if filename else None
@@ -83,11 +92,26 @@ def _shows(root):
         return [(root, base, None)]
     return [(s, os.path.basename(s), None) for s in sorted(subs, key=str.lower)]
 
-def plan(folder, seasons=True, episodes=True):
-    """dict(root, renames=[(old, new)], unsure=[paths], clashes=[(old, new)])"""
+def leading_number(filename, show=""):
+    stem = _strip_show(os.path.splitext(filename)[0], show) if show else os.path.splitext(filename)[0]
+    if any(rx.search(stem) for rx in SXE): return None
+    m = LEADING.search(SEASON.sub(" ", stem))
+    return int(m.group(1)) if m else None
+
+def uses_codes(names, season, show=""):
+    """do the plain numbers in this season folder read as season+episode codes (101, 102… in Season 1)?
+    No when they're counted through the whole series (InuYasha 001…167): then 101 is episode 101, not S01E01."""
+    nums = [n for n in (leading_number(x, show) for x in names) if n is not None]
+    big = [n for n in nums if n >= 100]
+    if not big or season is None: return True
+    return all(n // 100 == season for n in nums if n < 1000)
+
+def plan(folder, seasons=True, episodes=True, restart=False):
+    """dict(root, renames=[(old, new)], unsure=[paths], clashes=[(old, new)]).
+    restart=True: each season's episodes start again at 1 (S02E28, S02E29… become S02E01, S02E02…)"""
     root = resolve(folder)
     if not os.path.isdir(root): raise Skip(f"{folder} isn't a folder.")
-    files, dirs, unsure, clashes = [], [], [], []
+    files, dirs, unsure, clashes, starts = [], [], [], [], []
     for show_dir, show, only in _shows(root):
         show = M.clean(show)
         season_dirs = [only] if only else [e.path for e in os.scandir(show_dir) if e.is_dir() and season_of(e.name) is not None]
@@ -95,15 +119,22 @@ def plan(folder, seasons=True, episodes=True):
         if not only: groups.append((show_dir, None))                                    # episodes sitting in the show folder
         for d, n in groups:
             if seasons and d != show_dir and n is not None:
-                want = f"{show} Season {n}"
+                want = "Specials" if n == 0 else f"{show} Season {n}"            # Plex, Jellyfin and Kodi all read "Specials" as season 0
                 if os.path.basename(d) != want: dirs.append((d, os.path.join(os.path.dirname(d), want)))
             if not episodes: continue
             vids = _videos(d) if d != show_dir else [os.path.join(d, f) for f in os.listdir(d) if os.path.splitext(f)[1].lower() in M.VIDEO]
+            codes = uses_codes([os.path.basename(v) for v in vids], n, show)
+            found = []
             for v in vids:
-                se = episode_of(os.path.basename(v), n, show)
-                if not se: unsure.append(v); continue
-                s, eps = se
-                if s is None: unsure.append(v); continue
+                se = episode_of(os.path.basename(v), n, show, codes)
+                if not se or se[0] is None: unsure.append(v); continue
+                found.append((v, se))
+            offset = 0
+            first = min(eps[0] for _, (_, eps) in found) if found else 1
+            if restart and d != show_dir and found: offset = first - 1                 # counted through the series: start at 1
+            elif d != show_dir and first > 1: starts.append((os.path.basename(d), first))
+            for v, (s, eps) in found:
+                if offset > 0: eps = [e - offset for e in eps]
                 part = part_of(os.path.basename(v), show)
                 new = os.path.join(os.path.dirname(v), f"{show} {M.ep_code(int(s), eps)}" + (f" Part {part}" if part else "")
                                    + os.path.splitext(v)[1].lower())
@@ -115,42 +146,73 @@ def plan(folder, seasons=True, episodes=True):
     renames, taken = [], {}
     for old, new in files + dirs:                                                       # two things wanting one name: neither
         taken.setdefault(os.path.normcase(new), []).append(old)
+    moving = {os.path.normcase(o) for o, _ in files + dirs}
     for old, new in files + dirs:
-        if len(taken[os.path.normcase(new)]) > 1 or (os.path.exists(new) and os.path.normcase(new) != os.path.normcase(old)):
+        busy = os.path.exists(new) and os.path.normcase(new) != os.path.normcase(old) and os.path.normcase(new) not in moving
+        if len(taken[os.path.normcase(new)]) > 1 or busy:
             clashes.append((old, new))
         else: renames.append((old, new))
     fset = set(files)
     return {"root": root, "files": [r for r in renames if r in fset], "dirs": [r for r in renames if r not in fset],
-            "unsure": unsure, "clashes": clashes}
+            "unsure": unsure, "clashes": clashes, "starts": starts}
 
 _plans = {}
 
-def _key(folder, seasons, episodes): return (os.path.normcase(resolve(folder)), str(seasons), str(episodes))
+def _key(folder, seasons, episodes, restart=False): return (os.path.normcase(resolve(folder)), str(seasons), str(episodes), str(restart))
 
 def _yes(v): return v if isinstance(v, bool) else str(v).strip().lower() not in ("false", "no", "0", "off", "")
 
-def _preview(folder, seasons=True, episodes=True):
-    p = plan(folder, _yes(seasons), _yes(episodes)); _plans[_key(folder, seasons, episodes)] = p
+def _preview(folder, seasons=True, episodes=True, restart_numbering=False):
+    r = _yes(restart_numbering) if restart_numbering not in (None, "") else False
+    p = plan(folder, _yes(seasons), _yes(episodes), r); _plans[_key(folder, seasons, episodes, r)] = p
+    router.review_pairs(p["dirs"], p["files"], root=p["root"])
     rel = lambda x: os.path.relpath(x, p["root"])
     if not p["files"] and not p["dirs"]:
         why = "Everything there already has those names."
+        if p.get("starts"):
+            why += (" But " + ", ".join(f"{f} starts at episode {n}" for f, n in p["starts"]) +
+                    ". If each season should start again at 1, run it again with restart_numbering true.")
         if p["unsure"]: why += f" I couldn't tell the episode number of {len(p['unsure'])} file(s), e.g. {os.path.basename(p['unsure'][0])}."
         if p["clashes"]: why += f" {len(p['clashes'])} would clash with a name already there."
         raise Skip(why)
+    note = ([f"Note: " + ", ".join(f"{f} starts at episode {n}" for f, n in p["starts"]) +
+             " (counted through the whole series). Say if each season should start again at 1.", ""] if p.get("starts") else [])
     lines = [f"Rename {len(p['dirs'])} season folder(s) and {len(p['files'])} episode file(s) in {p['root']}?", ""]
-    lines += [f"{rel(o)}  ->  {os.path.basename(n)}" for o, n in p["dirs"][:15]]
-    lines += [f"{rel(o)}  ->  {os.path.basename(n)}" for o, n in p["files"][:25]]
-    more = len(p["dirs"]) - 15 + len(p["files"]) - 25
-    if more > 0: lines.append(f"… and {more} more")
-    if p["unsure"]: lines += ["", f"Left alone (couldn't tell the episode number): {len(p['unsure'])}, e.g. " +
-                              ", ".join(os.path.basename(x) for x in p["unsure"][:3])]
+    lines += [f"{rel(o)}  ->  {os.path.basename(n)}" for o, n in p["dirs"]]
+    lines += [f"{rel(o)}  ->  {os.path.basename(n)}" for o, n in p["files"]]
+    if p["unsure"]: lines += ["", f"Left alone (couldn't tell the episode number): {len(p['unsure'])}: " +
+                              ", ".join(os.path.basename(x) for x in p["unsure"])]
     if p["clashes"]: lines += [f"Left alone (the new name was taken): {len(p['clashes'])}"]
-    return "\n".join(lines + ["", "Only names change. \"Undo\" puts them all back."])
+    return "\n".join(lines + [""] + note + ["Only names change. \"Undo\" puts them all back."])
 
 def _rename(old, new):
     if os.path.normcase(old) == os.path.normcase(new) and old != new:                  # only the capitals change (Windows: two steps)
         tmp = old + ".renaming"; os.rename(old, tmp); os.rename(tmp, new)
     else: os.rename(old, new)
+
+def apply_renames(root, title, files, dirs=()):
+    """rename files (in two steps, so names can swap), then folders (deepest first); logged so "undo that" works.
+    Returns (moves done, problems)."""
+    moves, problems, staged = [], [], []
+    for i, (old, new) in enumerate(files):
+        tmp = f"{old}.scarlett-renaming-{i}"
+        try: os.rename(old, tmp); staged.append((old, tmp, new))
+        except OSError as e: problems.append(f"{os.path.basename(old)}: {e.strerror or e}")
+    for old, tmp, new in staged:
+        try: os.rename(tmp, new); moves.append([old, new])
+        except OSError as e:
+            problems.append(f"{os.path.basename(old)}: {e.strerror or e}")
+            try: os.rename(tmp, old)
+            except OSError: pass
+    for old, new in sorted(dirs, key=lambda r: -len(r[0])):
+        try: _rename(old, new); moves.append([old, new])
+        except OSError as e: problems.append(f"{os.path.basename(old)}: {e.strerror or e}")
+    if moves:
+        os.makedirs(os.path.dirname(O._log_path()), exist_ok=True)
+        with open(O._log_path(), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"batch": time.strftime("%Y%m%d-%H%M%S"), "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                "title": title, "root": root, "moves": moves, "removed_dirs": []}) + "\n")
+    return moves, problems
 
 @tool("name_seasons_and_episodes",
       "Name a TV show's season folders '<Show> Season 1' and its episode files '<Show> S01E01' (subtitles follow). Works on a "
@@ -159,28 +221,22 @@ def _rename(old, new):
       {"type": "object", "properties": {
           "folder": {"type": "string", "description": "a folder of shows, a show's folder, or a season folder, e.g. F:\\Videos\\Series\\Cartoons\\Family"},
           "seasons": {"type": "boolean", "description": "rename the season folders (default true)"},
-          "episodes": {"type": "boolean", "description": "rename the episode files (default true)"}},
+          "episodes": {"type": "boolean", "description": "rename the episode files (default true)"},
+          "restart_numbering": {"type": "boolean", "description": "true when episodes are counted through the whole series and each "
+                                "season should start again at 1 (Season 2's E28, E29… become E01, E02…)"}},
        "required": ["folder"]}, dangerous=True, explain=_preview)
-def name_seasons_and_episodes(folder, seasons=True, episodes=True):
-    p = _plans.pop(_key(folder, seasons, episodes), None) or plan(folder, _yes(seasons), _yes(episodes))
-    moves, problems = [], []
-    for old, new in p["files"] + sorted(p["dirs"], key=lambda r: -len(r[0])):           # files first, then their folders
-        try: _rename(old, new); moves.append([old, new])
-        except OSError as e: problems.append(f"{os.path.basename(old)}: {e.strerror or e}")
-    if moves:
-        os.makedirs(os.path.dirname(O._log_path()), exist_ok=True)
-        with open(O._log_path(), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"batch": time.strftime("%Y%m%d-%H%M%S"), "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                "title": "Name seasons and episodes", "root": p["root"], "moves": moves, "removed_dirs": []}) + "\n")
+def name_seasons_and_episodes(folder, seasons=True, episodes=True, restart_numbering=False):
+    r = _yes(restart_numbering) if restart_numbering not in (None, "") else False
+    p = _plans.pop(_key(folder, seasons, episodes, r), None) or plan(folder, _yes(seasons), _yes(episodes), r)
+    moves, problems = apply_renames(p["root"], "Name seasons and episodes", p["files"], p["dirs"])
     dset = {d for d, _ in p["dirs"]}
     nd = sum(1 for o, _ in moves if o in dset); nf = len(moves) - nd
     msg = f"Done: renamed {nd} season folder(s) and {nf} episode file(s)."
     rel = lambda x: os.path.relpath(x, p["root"])
-    if p["unsure"]: msg += (f"\nLeft {len(p['unsure'])} alone (couldn't tell the episode number): " + "; ".join(rel(x) for x in p["unsure"][:12])
-                            + (" …" if len(p["unsure"]) > 12 else "") + ". Ask the user what they are, then use rename_item.")
+    if p["unsure"]: msg += (f"\nLeft {len(p['unsure'])} alone (couldn't tell the episode number): " + "; ".join(rel(x) for x in p["unsure"]) + ". Ask the user what they are, then use rename_item.")
     if p["clashes"]: msg += (f"\nLeft {len(p['clashes'])} alone (another file wants or has the same name, often a second copy): "
-                             + "; ".join(f"{rel(o)} -> {os.path.basename(n)}" for o, n in p["clashes"][:8]) + (" …" if len(p["clashes"]) > 8 else ""))
-    if problems: msg += " Problems: " + "; ".join(problems[:5])
+                             + "; ".join(f"{rel(o)} -> {os.path.basename(n)}" for o, n in p["clashes"]))
+    if problems: msg += " Problems: " + "; ".join(problems)
     return msg + "\nSay \"undo that\" to put the old names back."
 
 
@@ -226,7 +282,7 @@ def check(folder):
         if b["dirs"]: probs.append(f"{len(b['dirs'])} season folder(s) named differently, e.g. \"{os.path.basename(b['dirs'][0][0])}\" should be \"{os.path.basename(b['dirs'][0][1])}\"")
         if b["files"]: probs.append(f"{len(b['files'])} episode(s) named differently, e.g. \"{os.path.basename(b['files'][0][0])}\" should be \"{os.path.basename(b['files'][0][1])}\"")
         if b["loose"]: probs.append(f"{len(b['loose'])} episode(s) not inside a season folder")
-        if b["unsure"]: probs.append(f"{len(b['unsure'])} file(s) with no episode number I can read: " + "; ".join(rel(x) for x in b["unsure"][:4]) + (" …" if len(b["unsure"]) > 4 else ""))
+        if b["unsure"]: probs.append(f"{len(b['unsure'])} file(s) with no episode number I can read: " + "; ".join(rel(x) for x in b["unsure"]))
         if b["clash"]: probs.append(f"{len(b['clash'])} file(s) that would end up with the same name as another (often a second copy)")
         lines.append(f"- {b['name']}: " + "; ".join(probs))
     if bad: lines.append("Nothing was changed. To fix the names, use name_seasons_and_episodes on the same folder (it shows the full list first).")

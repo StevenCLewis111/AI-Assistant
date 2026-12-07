@@ -18,6 +18,7 @@ Ways to tidy (organize_folder's "how"):
 import os, re, time, json, shutil, fnmatch, hashlib, secrets
 import config as C, logs
 from router import tool, Skip
+import router
 from tools.safe_paths import resolve, NotAllowed
 
 log = logs.get(__name__)
@@ -54,23 +55,20 @@ def _rel(root, p):
     except ValueError: return p
     return p if r.startswith("..") else r
 
-def preview(plan, limit=14):
-    """the plan in words, for the Allow box"""
+def preview(plan, limit=None):
+    """the plan in words: every item, under the folder it goes to"""
     if not plan["moves"]:
         raise Skip("Nothing to do: " + ("; ".join(plan["notes"]) if plan["notes"] else "everything is already in place."))
     root = plan["root"]; groups = {}
     for src, dst in plan["moves"]:
         groups.setdefault(os.path.dirname(_rel(root, dst)) or ".", []).append((src, dst))
     lines = [f"{plan['title']}: {len(plan['moves'])} item{'s' * (len(plan['moves']) != 1)} in {root}", ""]
-    for folder, items in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:12]:
+    for folder, items in sorted(groups.items(), key=lambda kv: kv[0].lower()):
         lines.append(f"→ {folder}  ({len(items)})")
-    if len(groups) > 12: lines.append(f"→ … and {len(groups) - 12} more folders")
-    lines += ["", "For example:"]
-    for src, dst in plan["moves"][:limit]:
-        a, b = os.path.basename(src), os.path.basename(dst)
-        lines.append(f"  {a}" + (f"  →  {os.path.dirname(_rel(root, dst))}\\" if a == b else f"\n     →  {_rel(root, dst)}"))
-    if len(plan["moves"]) > limit: lines.append(f"  … and {len(plan['moves']) - limit} more")
-    for n in plan["notes"][:5]: lines.append("Note: " + n)
+        for src, dst in sorted(items, key=lambda x: os.path.basename(x[0]).lower()):
+            a, b = os.path.basename(src), os.path.basename(dst)
+            lines.append(f"    {a}" + (f"   (renamed {b})" if a != b else ""))
+    for n in plan["notes"]: lines.append("Note: " + n)
     lines += ["", "Nothing is deleted, and \"undo that\" puts it all back."]
     return "\n".join(lines)
 
@@ -110,7 +108,7 @@ def execute(plan):
                                 "root": plan["root"], "moves": done, "removed_dirs": removed}) + "\n")
     log.info("plan %s (%s): %d moved, %d skipped", plan["id"], plan["title"], len(done), len(skipped))
     msg = f"Done: moved {len(done)} item{'s' * (len(done) != 1)}."
-    if skipped: msg += f" Skipped {len(skipped)}: " + ", ".join(skipped[:8]) + (" …" if len(skipped) > 8 else "")
+    if skipped: msg += f" Skipped {len(skipped)}: " + ", ".join(skipped)
     return msg + " Say \"undo that\" to put everything back."
 
 def batches():
@@ -246,7 +244,10 @@ HOW = {"type": "object", "properties": {
     "required": ["folder", "how"]}
 
 def _organize_preview(folder, how="type"):
-    return preview(make_plan(folder, how))
+    p = make_plan(folder, how)
+    text = preview(p)
+    router.review_pairs(p["moves"], root=p["root"])
+    return text
 
 @tool("organize_folder", "Tidy a folder: plan where every file goes, show the plan, and move them once the user allows it. "
       "Use how=media for movies and TV shows (sorted by genre).", HOW, dangerous=True, explain=_organize_preview)
@@ -274,7 +275,7 @@ def undo_last_organize():
             except OSError: break
     with open(_log_path(), "a", encoding="utf-8") as f: f.write(json.dumps({"undo": todo["batch"], "at": time.strftime("%Y-%m-%d %H:%M:%S")}) + "\n")
     msg = f"Undid \"{todo['title']}\" from {todo['at']}: put {back} item{'s' * (back != 1)} back."
-    return msg + (" Problems: " + "; ".join(problems[:6]) if problems else "")
+    return msg + (" Problems: " + "; ".join(problems) if problems else "")
 
 @tool("create_folder", "Make a new folder (inside an allowed folder).", {"path": "Full path of the new folder"})
 def create_folder(path):
@@ -289,6 +290,7 @@ def _move_preview(source, destination_folder):
     if os.path.normcase(d).startswith(os.path.normcase(s) + os.sep): raise Skip("A folder can't go inside itself.")
     p = new_plan("Move", os.path.dirname(s)); p["moves"].append((s, os.path.join(d, os.path.basename(s))))
     _plans[("move", os.path.normcase(s))] = p
+    router.review_pairs(p["moves"], root=os.path.dirname(s))
     return f"Move {os.path.basename(s)}\nfrom {os.path.dirname(s)}\nto   {d}?"
 
 @tool("move_item", "Move a file or folder into another folder.", {"source": "Full path of the file or folder",
@@ -308,6 +310,7 @@ def _rename_preview(path, new_name):
     if os.path.isfile(s) and not os.path.splitext(name)[1]: name += os.path.splitext(s)[1]     # keep the file's type
     p = new_plan("Rename", os.path.dirname(s)); p["moves"].append((s, os.path.join(os.path.dirname(s), name)))
     _plans[("rename", os.path.normcase(s))] = p
+    router.review_pairs(p["moves"], root=os.path.dirname(s))
     return f"Rename\n  {os.path.basename(s)}\nto\n  {name}?"
 
 @tool("rename_item", "Rename a file or folder.", {"path": "Full path of the file or folder", "new_name": "The new name"},
@@ -326,7 +329,7 @@ def find_duplicates(folder):
     if not groups: return f"No duplicates in {d}."
     waste = sum(os.path.getsize(g[0]) * (len(g) - 1) for g in groups)
     lines = [f"{len(groups)} sets of duplicates, {waste / 2**30:.2f} GB of extra copies:"]
-    for g in groups[:15]: lines.append(f"- {os.path.basename(g[0])}: {len(g)} copies (" + ", ".join(_rel(d, p) for p in g[:3]) + ")")
+    for g in groups[:15]: lines.append(f"- {os.path.basename(g[0])}: {len(g)} copies (" + ", ".join(_rel(d, p) for p in g) + ")")
     return "\n".join(lines) + "\nSay \"move the duplicates to To delete\" to tidy them (organize_folder how=duplicates)."
 
 @tool("add_sort_rule", "Remember a sorting rule, e.g. files matching *invoice* always go to Documents\\Finances\\Invoices.",

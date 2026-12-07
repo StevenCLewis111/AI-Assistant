@@ -79,7 +79,18 @@ def nice_genre(genres):
         if g in names: return g
     return names[0] if names else "Unsorted"
 
-def clean(name): return re.sub(r"\s+", " ", BAD.sub("", name or "")).strip().rstrip(".")
+RESERVED = re.compile(r"^(?:con|prn|aux|nul|clock\$|com[0-9¹²³]|lpt[0-9¹²³])$", re.I)
+
+def clean(name):
+    """a name Windows will accept: no <>:"/\\|?* , no trailing dot or space, not a device name (CON, AUX, NUL, COM1…),
+    and not so long it breaks Explorer (a part of a path stays under 180 characters)"""
+    s = re.sub(r"\s+", " ", BAD.sub("", name or "")).strip().rstrip(". ")
+    stem = s.split(".")[0].strip()
+    if RESERVED.match(stem): s = stem + "_" + s[len(s.split(".")[0]):]
+    if len(s) > 180:
+        base, dot, ext = s.rpartition(".")
+        s = (base[:180 - len(ext) - 1].rstrip(" .") + "." + ext) if dot and len(ext) <= 5 else s[:180].rstrip(" .")
+    return s
 
 # ---------------------------------------------------------------- reading file names
 def parse(path):
@@ -98,6 +109,9 @@ def parse(path):
     season = g.get("season"); season = season[0] if isinstance(season, list) else season
     kind = "episode" if g.get("type") == "episode" and season is not None and eps else "movie"
     title = str(g.get("title") or "").strip()
+    if title:
+        from tools.name_tags import strip_release
+        title = strip_release(title)                                                 # anything guessit left in (IMAX, DV…)
     if not title: return None
     if kind == "movie" and g.get("part"): title += f" Part {g['part']}"          # "Dune Part 2", "Deathly Hallows Part 1"
     if kind == "episode" and g.get("country") is not None: title += f" {getattr(g['country'], 'alpha2', g['country'])}"
@@ -454,3 +468,26 @@ def identify_video(path):
         return f"{info['name']} {ep_code(info['season'], info['episodes'])}, genre {info['genre']}, quality {info['quality'] or 'unknown'}."
     return f"Movie: {info['name']}" + (f" ({info['year']})" if info["year"] else "") + \
            (f", genre {info['genre']}" if info["genre"] else " (add a TMDB key for its genre)") + f", quality {info['quality'] or 'unknown'}."
+
+# ---------------------------------------------------------------- subtitle names (Plex / Jellyfin / Kodi: Movie (2001).en.forced.srt)
+LANGS = {"en": "english eng en", "es": "spanish español espanol spa es esp castellano latino", "fr": "french français francais fre fra fr",
+         "de": "german deutsch ger deu de", "it": "italian italiano ita it", "pt": "portuguese português portugues por pt brazilian ptbr pt-br",
+         "ja": "japanese jpn ja jp", "zh": "chinese chi zho zh chs cht mandarin cantonese", "ko": "korean kor ko",
+         "ru": "russian rus ru", "nl": "dutch nederlands dut nld nl", "sv": "swedish svenska swe sv", "no": "norwegian norsk nor nob no",
+         "da": "danish dansk dan da", "fi": "finnish suomi fin fi", "pl": "polish polski pol pl", "ar": "arabic ara ar",
+         "hi": "hindi hin", "tr": "turkish türkçe tur tr", "el": "greek gre ell el", "he": "hebrew heb he", "cs": "czech cze ces cs",
+         "hu": "hungarian hun hu", "ro": "romanian rum ron ro", "uk": "ukrainian ukr uk", "vi": "vietnamese vie vi", "th": "thai tha th",
+         "id": "indonesian ind id", "ms": "malay may msa ms"}
+_WORD_LANG = {w: code for code, words in LANGS.items() for w in words.split()}
+SHORT_CODES = {w for w in _WORD_LANG if len(w) <= 3}          # 'en', 'it', 'no'… count only as their own part of the name
+
+def sub_tail(text, codes=True):
+    """the language and kind written in a subtitle's name: 'English', '2_English', 'eng.forced', 'en.sdh', 'English [SDH]'
+    -> '.en', '.en.forced', '.en.sdh'. '' when there's no language in it. codes=False ignores short codes (en, it, no…),
+    for names where they could just be words."""
+    words = [w for w in re.split(r"[^\w\-]+|_", text.lower()) if w]
+    lang = next((_WORD_LANG[w] for w in reversed(words) if w in _WORD_LANG and (codes or w not in SHORT_CODES)), "")
+    if not lang: return ""
+    forced = any(w in ("forced", "foreign") for w in words)
+    sdh = any(w in ("sdh", "hi", "cc", "hearing", "deaf") for w in words) and not forced
+    return "." + lang + (".forced" if forced else ".sdh" if sdh else "")

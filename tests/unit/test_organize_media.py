@@ -47,7 +47,7 @@ def test_sort_by_type_plan_allow_and_undo(isolated):
 
 def test_saying_no_moves_nothing(isolated):
     f = make(isolated / "Downloads" / "a.pdf")
-    assert "said no" in router.run("organize_folder", {"folder": "downloads", "how": "type"}, confirm=ask(False))
+    assert "pressed No" in router.run("organize_folder", {"folder": "downloads", "how": "type"}, confirm=ask(False))
     assert os.path.exists(f) and not os.path.exists(isolated / "Downloads" / "PDFs")
 
 def test_never_overwrites(isolated):

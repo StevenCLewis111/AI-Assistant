@@ -1,11 +1,12 @@
 """fun.py: the fun skill packs from the Downloads tab: weather, jokes, facts, trivia, Wikipedia, dictionary, NASA's
 picture of the day, currency, dice and coins. They use free web services that need no account or key."""
-import json, html, random, urllib.parse, urllib.request
+import json, html, random, urllib.parse, urllib.request, urllib.error
 import config as C
 from router import tool
 
 def get(url, headers=None):
-    req = urllib.request.Request(url, headers={"User-Agent": "Scarlett assistant", "Accept": "application/json", **(headers or {})})
+    req = urllib.request.Request(url, headers={"User-Agent": "Scarlett/1.0 (personal desktop assistant; github.com/StevenCLewis111/AI-Assistant)",
+                                               "Accept": "application/json", **(headers or {})})
     with urllib.request.urlopen(req, timeout=15) as r: return json.loads(r.read().decode("utf-8"))
 
 def q(s): return urllib.parse.quote(str(s).strip())
@@ -64,8 +65,11 @@ def trivia_question(difficulty=""):
 def wikipedia(topic):
     hits = get(f"https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&namespace=0&format=json&search={q(topic)}")
     if not hits[1]: return f"Wikipedia has nothing called {topic}."
-    page = get("https://en.wikipedia.org/api/rest_v1/page/summary/" + q(hits[1][0].replace(" ", "_")))
-    return f"{page.get('title')}: {page.get('extract', '')}\n{page.get('content_urls', {}).get('desktop', {}).get('page', '')}"
+    r = get("https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&prop=extracts|info&exintro=1&explaintext=1"
+            "&exsentences=5&inprop=url&redirects=1&titles=" + q(hits[1][0]))
+    page = (r.get("query", {}).get("pages") or [{}])[0]
+    if page.get("missing") or not page.get("extract"): return f"Wikipedia has nothing called {topic}."
+    return f"{page['title']}: {page['extract'].strip()}\n{page.get('fullurl', '')}"
 
 @tool("define_word", "What a word means (dictionary definitions, with an example).", {"word": "the word"}, addon="fun-wiki")
 def define_word(word):
@@ -82,7 +86,12 @@ def define_word(word):
       {"open_it": "yes to open the picture in the browser (optional)"}, addon="fun-space")
 def space_picture(open_it=""):
     key = C.env("NASA_API_KEY") or "DEMO_KEY"
-    p = get(f"https://api.nasa.gov/planetary/apod?api_key={key}")
+    try: p = get(f"https://api.nasa.gov/planetary/apod?api_key={key}")
+    except urllib.error.HTTPError as e:
+        if e.code in (429, 403):
+            return ("NASA's free shared key has hit its limit for now (about 30 an hour). Try again later, or get your own free key at "
+                    "api.nasa.gov and put NASA_API_KEY=… in config\\.env.")
+        raise
     if str(open_it).lower().startswith(("y", "t")):
         import webbrowser; webbrowser.open(p.get("hdurl") or p.get("url"))
     return f"{p['title']} ({p['date']}): {p['explanation'][:900]}\n{p.get('hdurl') or p.get('url')}"
@@ -94,7 +103,12 @@ def convert_currency(amount, from_currency, to_currency):
     try: amount = float(str(amount).replace(",", ""))
     except ValueError: return "That amount isn't a number."
     f, t = from_currency.upper().strip()[:3], to_currency.upper().strip()[:3]
-    r = get(f"https://api.frankfurter.app/latest?amount={amount}&from={f}&to={t}")
+    if f == t: return f"{amount:,.2f} {f} is {amount:,.2f} {t}."
+    try: r = get(f"https://api.frankfurter.dev/v1/latest?amount={amount}&from={f}&to={t}")
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404, 422): return f"I don't have a rate for {f} to {t} (the European Central Bank covers about 30 main currencies)."
+        raise
+    if t not in (r.get("rates") or {}): return f"I don't have a rate for {f} to {t}."
     return f"{amount:,.2f} {f} = {r['rates'][t]:,.2f} {t} (rate from {r['date']}, European Central Bank)."
 
 # ---------------------------------------------------------------- games

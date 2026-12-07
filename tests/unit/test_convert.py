@@ -90,7 +90,7 @@ def test_whole_folder_asks_first(media):
     assert "Convert 2 files" in seen[0] and "Converted (mp3)" in seen[0]
     job = jobs.recent(1)[0]; assert jobs.wait(job, 60) and job.status == "done", job.message
     assert sorted(os.listdir(m / "Converted (mp3)")) == ["other.mp3", "song.mp3"]
-    assert "said no" in router.run("convert_folder", {"folder": str(m), "to": "wav"}, confirm=lambda q: False)
+    assert "pressed No" in router.run("convert_folder", {"folder": str(m), "to": "wav"}, confirm=lambda q: False)
 
 def test_cancel_a_long_one(media, monkeypatch):
     v, m, p = media

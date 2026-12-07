@@ -16,7 +16,8 @@ Voice, memory and the avatar come next. To rename her, change `assistant_name` i
 - Chat in its own window (or a terminal), with answers appearing as they're written.
 - Skills: open apps, websites, folders and files; list and find files; read text files; the time; how the PC is doing;
   run your scripts from `scripts/`. Anything that runs things **asks you first**.
-- Pages: Chat, Skills, Settings (brain, model, your name, always-on-top), Theme (rainbow colour sliders) and Log.
+- Pages: Chat, Settings (brain, model, your name, always-on-top), Downloads, Phone, Theme (rainbow colour sliders) and Log.
+  Everything else, you just ask her in the chat.
 - Tray icon and a Ctrl+Alt+Space show/hide hotkey (after setup installs the add-ons).
 - Every conversation is saved in `logs/history.db`.
 
@@ -94,13 +95,14 @@ GitHub and updates never touch it.
 
 ## Tidy media (shows, movies, music)
 
-The **Tidy media** tab does the whole job; it doesn't need her brain, and nothing changes until you press **Do it**.
+Just ask her in the chat: *"tidy F:\Videos"*. Nothing changes until you say yes to the plan she shows you.
 
-1. Pick the folder (and, if you like, where the tidy library should go). Choose options: genre folders, convert to mp4 / mp3,
-   originals to the Recycle Bin, keep [1080p] in names.
-2. **Look it all up**: every video and song is looked up online (TVmaze, Wikidata, MusicBrainz; TMDB too with a key).
-   You get the plan, a report and "old name -> new place" for every file.
-3. **Do it**: move, rename, convert, check each new file plays the whole length, then send each original to the Recycle Bin.
+- She looks up every video and song online (TVmaze, Wikidata, MusicBrainz; TMDB too with a key), renames them to short clean
+  names and sorts TV into Show > Season folders and everything into genre folders.
+- She only sorts and renames unless you ask for more: *"…and convert the videos to mp4"*, *"…and convert the music to mp3"*,
+  *"…and send the originals to the Recycle Bin"*, *"…without genre folders"*, *"…keep the 1080p in the names"*,
+  *"…put the library in F:\Library"*.
+- To check names without changing anything: *"which shows in F:\Videos\Cartoons don't follow Show\Show Season 1\Show S01E01?"*
 
 | What | Where it goes |
 |---|---|
@@ -110,8 +112,7 @@ The **Tidy media** tab does the whole job; it doesn't need her brain, and nothin
 | `01 - daft punk - one more time (Official Video).flac` | `Music\Electronic\Daft Punk\Daft Punk - One More Time.mp3` |
 
 The report lists missing episodes and whole missing seasons, a show's movies, the other movies in a series you've started,
-and anything not recognised (home videos stay where they are). **Undo the moves** puts files back; converted originals are in
-the Recycle Bin. You can also ask her: *"tidy my Videos folder"*.
+and anything not recognised (home videos stay where they are). *"Undo that"* puts files back; converted originals are in the Recycle Bin.
 
 ## Downloads (add-ons)
 
@@ -279,7 +280,7 @@ def say_hi(name):
     return f"Hi {name}!"                    # the text the brain reads back
 ```
 
-Add `dangerous=True` to make it ask first. Restart the assistant and it appears on the Skills page.
+Add `dangerous=True` to make it ask first. Restart the assistant and she can use it (ask her "what can you do?").
 
 ## If something goes wrong
 

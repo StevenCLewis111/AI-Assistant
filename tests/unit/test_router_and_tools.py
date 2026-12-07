@@ -20,8 +20,9 @@ def test_dangerous_skill_needs_a_yes(monkeypatch):
     ran = []
     @router.tool("zap", "test only", {"what": "x"}, dangerous=True)
     def zap(what): ran.append(what); return "zapped"
-    assert "said no" in router.run("zap", {"what": "a"}, confirm=lambda q: False) and ran == []
-    assert "said no" in router.run("zap", {"what": "a"}, confirm=None)
+    assert "pressed No" in router.run("zap", {"what": "a"}, confirm=lambda q: False) and ran == []
+    assert "no way to ask" in router.run("zap", {"what": "a"}, confirm=None)
+    assert "Nobody answered" in router.run("zap", {"what": "a"}, confirm=lambda q: None) and ran == []
     assert router.run("zap", {"what": "b"}, confirm=lambda q: True) == "zapped" and ran == ["b"]
     router.TOOLS.pop("zap")
 
@@ -81,3 +82,9 @@ def test_notes_and_files_never_overwrite(isolated, monkeypatch):
     router.run("write_text_file", {"path": f, "text": "one"}); router.run("write_text_file", {"path": f, "text": "two", "append": "yes"})
     assert open(f).read() == "one\ntwo"
     assert router.run("write_text_file", {"path": f, "text": "new"}).endswith("todo (2).txt") and open(f).read() == "one\ntwo"
+
+def test_find_files_takes_several_patterns(isolated):
+    d = isolated / "Downloads" / "Shows" / "InuYasha"; d.mkdir(parents=True)
+    for n in ("poster.jpg", "fanart.png", "ep1.nfo", "ep1.srt", "ep1.mkv"): (d / n).write_bytes(b"x")
+    out = router.run("find_files", {"folder": str(isolated / "Downloads"), "pattern": "*.jpg, *.jpeg, *.png, *.nfo, srt"})
+    assert out.startswith("Found 4 file(s)") and "ep1.mkv" not in out, out

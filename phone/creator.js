@@ -54,7 +54,7 @@ function card(name, l, onDelete) {
 }
 function paintPresets() {
   $("presets").innerHTML = "";
-  for (const [name, l] of Object.entries(saved)) card(name, l, () => { const s = Object.assign({}, saved); delete s[name]; saved = s; save({ saved }); });
+  for (const [name, l] of Object.entries(saved)) card(name, l, () => { const s = Object.assign({}, saved); delete s[name]; saved = s; save({ remove_saved: name }); });
   for (const [name, l] of Object.entries(Avatar.PRESETS)) card(name, l);
 }
 
@@ -109,7 +109,7 @@ $("reset").onclick = () => change(Avatar.DEFAULT);
 $("saveAs").onclick = () => {
   const name = (prompt("Name this look:", "My look " + (Object.keys(saved).length + 1)) || "").trim().slice(0, 30);
   if (!name) return;
-  saved = Object.assign({}, saved, { [name]: diff(look) }); save({ saved }); hint(`Saved "${name}". It's at the start of "Start from".`);
+  saved = Object.assign({}, saved, { [name]: diff(look) }); save({ add_saved: { [name]: diff(look) } });   // just this one: the others stay hint(`Saved "${name}". It's at the start of "Start from".`);
 };
 $("cam").onclick = (e) => {
   const v = e.target.dataset && e.target.dataset.view; if (!v) return;

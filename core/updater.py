@@ -24,6 +24,9 @@ KEEP = ("config/settings.json", "config/.env", "config/theme.json", "config/memo
 KEEP_DIRS = ("config/avatar/", "addons/", "uploads/")                    # your 3D model of Scarlett: never part of the app, never touched by updates
 SKIP_DIRS = ("logs", "backups", ".venv", "venv", ".git", "__pycache__", ".pytest_cache")
 MANIFEST = ".update_manifest.json"
+KNOWN = "core/known_files.json"          # fingerprints of every file in every released version (made when a version is built)
+ALWAYS_OURS = ("VERSION", "README.md", "CHANGELOG.md", KNOWN)              # never "yours": always the new version's
+def _always_ours(rel): return rel in ALWAYS_OURS or rel.startswith("tests/")
 
 class UpdateError(RuntimeError): pass
 
@@ -76,8 +79,19 @@ def write_manifest(root=None):
     return m
 
 def ensure_manifest(root=None):
-    """first run of a fresh install: record what was installed"""
-    return load_manifest(root) or write_manifest(root)
+    """first run of a fresh install: record what was installed. If the record is for another version than the one that's
+    here, the files were replaced by hand (a copied-over zip), so they're all the new version's: record them again."""
+    m = load_manifest(root)
+    if m and m.get("version") not in (None, current_version(root)):
+        log.info("files were replaced by hand (%s -> %s): recording them again", m.get("version"), current_version(root))
+        return write_manifest(root)
+    return m or write_manifest(root)
+
+def known_hashes(root=None):
+    """{file: [fingerprints of that file in every released version]}"""
+    try:
+        with open(os.path.join(root or C.APP, KNOWN), encoding="utf-8") as f: return {k: set(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError): return {}
 
 # ---------------------------------------------------------------- GitHub
 def _get(url, raw=False):
@@ -139,6 +153,7 @@ def apply(new_root, root=None, say=None):
         if os.path.exists(src):
             dst = os.path.join(backup, "files", rel); os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(src, dst)
     new_files = tracked(new_root)
+    known = known_hashes(new_root)                         # a file that matches any released version isn't your own edit
     say(f"installing {new_v}…")
     for rel in new_files:
         src, dst = os.path.join(new_root, rel), os.path.join(root, rel)
@@ -146,7 +161,7 @@ def apply(new_root, root=None, say=None):
         if os.path.exists(dst):
             have = sha(dst)
             if have == new_hash: continue
-            user_edited = rel in old and have != old[rel]
+            user_edited = rel in old and have != old[rel] and have not in known.get(rel, ()) and not _always_ours(rel)
             if user_edited or (rel.startswith("scripts/") and rel not in old):
                 shutil.copy2(src, dst + ".new"); report["kept_yours"].append(rel); continue
             keep_copy(rel); report["updated"].append(rel)
@@ -155,7 +170,7 @@ def apply(new_root, root=None, say=None):
         os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(src, dst)
     for rel in old:                                          # files the new version no longer has (unless you changed them)
         p = os.path.join(root, rel)
-        if rel not in new_files and os.path.exists(p) and not rel.startswith("scripts/") and sha(p) == old[rel]:
+        if rel not in new_files and os.path.exists(p) and not rel.startswith("scripts/") and (sha(p) == old[rel] or sha(p) in known.get(rel, ())):
             keep_copy(rel); os.remove(p); report["removed"].append(rel)
     os.makedirs(backup, exist_ok=True)
     with open(os.path.join(backup, "update.json"), "w", encoding="utf-8") as f: json.dump(report, f, indent=1)
