@@ -1,0 +1,252 @@
+{
+  "assistant_name": "The Scarlett Witch",
+  "user_name": "Steven",
+  "spell": {
+    "check": true,
+    "words": []
+  },
+  "library": {
+    "gather": true,
+    "folders": [],
+    "every_minutes": 60,
+    "grab_covers": false,
+    "listen": true
+  },
+  "brain": {
+    "engine": "ollama",
+    "model": "qwen3:14b",
+    "cloud_model": "claude-sonnet-5-5",
+    "eyes": "",
+    "url": "http://127.0.0.1:8080/v1",
+    "ollama_url": "http://127.0.0.1:11434/v1",
+    "temperature": 0.6,
+    "thinking": false,
+    "max_tokens": 2048,
+    "context": 8192,
+    "low_memory": true,
+    "think_mode": {
+      "qwen3:4b": "hold",
+      "qwen3:14b": "none"
+    },
+    "memory_applied": ""
+  },
+  "claude": {
+    "accounts": [
+      {
+        "name": "Personal",
+        "key": "ANTHROPIC_KEY_PERSONAL"
+      }
+    ],
+    "active": "Personal"
+  },
+  "tools": {
+    "access": "everything",
+    "allowed_folders": [
+      "~/Documents",
+      "~/Downloads",
+      "~/Desktop",
+      "~/Pictures",
+      "~/Videos",
+      "~/Music"
+    ],
+    "max_tool_rounds": 10
+  },
+  "ui": {
+    "hotkey": "ctrl+alt+space",
+    "tray": true,
+    "close_to_tray": false,
+    "text_scale": 1.0,
+    "always_on_top": false,
+    "avatar_share": 0.3
+  },
+  "organize": {
+    "rules": []
+  },
+  "media": {
+    "library": "",
+    "rename": true,
+    "genre_order": [],
+    "movie_years": "remakes",
+    "number_series": true,
+    "episode_titles": true,
+    "season_folders": "show",
+    "track_numbers": true,
+    "rating_overrides": {
+      "dr seuss how the grinch stole christmas avi": "family",
+      "monsters vs aliens avi": "family",
+      "wallace and gromit in the curse of the were rabbit avi": "family",
+      "shrek 1 2 3 4": "family"
+    },
+    "uploaders": [
+      "10bits",
+      "1400mb",
+      "2gb",
+      "aac5",
+      "bone",
+      "dd5",
+      "galaxyrg",
+      "hushrips",
+      "max",
+      "neonoir",
+      "pirates",
+      "prolover",
+      "rarbg",
+      "yts"
+    ]
+  },
+  "phone": {
+    "enabled": true,
+    "network": "wifi",
+    "port": 8765,
+    "token": "K5d5y7yGmNdvx0xHfyuqr830DAUggJdL"
+  },
+  "updates": {
+    "repo": "StevenCLewis111/AI-Assistant",
+    "auto_check": true,
+    "last_check": "2026-12-07 10:34",
+    "available": "",
+    "zip_seen": "0.12.38"
+  },
+  "avatar": {
+    "show": true,
+    "view": "auto",
+    "look": {
+      "top": "robe",
+      "legwear": "striped",
+      "shoes": "witchboots",
+      "belt": "off",
+      "glasses": "cateye",
+      "earrings": "hoops",
+      "necklace": "moon",
+      "hat": "witch",
+      "cape": "cape",
+      "prop": "wand",
+      "broom": "always",
+      "skin": "#f3d3c3",
+      "hair": "#a84a2c",
+      "outfit": "#1c1c22",
+      "accent": "#7a4fd6",
+      "frames": "#c9a86a",
+      "jewel": "#d9b45a",
+      "hatColour": "#3a1f5c",
+      "height": -0.9,
+      "build": -0.8,
+      "shoulders": -0.9,
+      "waist": -0.55,
+      "hips": -0.85,
+      "headSize": -0.8,
+      "faceWidth": -0.45,
+      "jaw": -0.25,
+      "chin": -0.25,
+      "noseLength": -0.25,
+      "mouthWidth": -0.35,
+      "lipFull": -0.2,
+      "eyeSize": -0.5,
+      "eyeTilt": -0.3,
+      "irisSize": -0.25,
+      "browHeight": 0.5,
+      "browThick": -0.45,
+      "browArch": 0.4,
+      "frameThick": -0.15
+    },
+    "saved": {
+      "My look 1": {
+        "glasses": "oval",
+        "earrings": "studs",
+        "necklace": "pendant",
+        "skin": "#f3d3c3",
+        "hair": "#a84a2c",
+        "frames": "#c9a86a",
+        "jewel": "#d9b45a",
+        "height": -0.9,
+        "build": -0.8,
+        "shoulders": -0.9,
+        "waist": -0.55,
+        "hips": -0.85,
+        "headSize": -0.8,
+        "faceWidth": -0.45,
+        "jaw": -0.25,
+        "chin": -0.25,
+        "noseLength": -0.25,
+        "mouthWidth": -0.35,
+        "lipFull": -0.2,
+        "eyeSize": -0.5,
+        "eyeTilt": -0.3,
+        "irisSize": -0.25,
+        "browHeight": 0.5,
+        "browThick": -0.45,
+        "browArch": 0.4
+      },
+      "My look 2": {
+        "top": "robe",
+        "legwear": "striped",
+        "shoes": "witchboots",
+        "belt": "off",
+        "glasses": "cateye",
+        "earrings": "hoops",
+        "necklace": "moon",
+        "hat": "witch",
+        "cape": "cape",
+        "prop": "wand",
+        "broom": "always",
+        "skin": "#f3d3c3",
+        "hair": "#a84a2c",
+        "outfit": "#1c1c22",
+        "accent": "#7a4fd6",
+        "frames": "#c9a86a",
+        "jewel": "#d9b45a",
+        "hatColour": "#3a1f5c",
+        "height": -0.9,
+        "build": -0.8,
+        "shoulders": -0.9,
+        "waist": -0.55,
+        "hips": -0.85,
+        "headSize": -0.8,
+        "faceWidth": -0.45,
+        "jaw": -0.25,
+        "chin": -0.25,
+        "noseLength": -0.25,
+        "mouthWidth": -0.35,
+        "lipFull": -0.2,
+        "eyeSize": -0.5,
+        "eyeTilt": -0.3,
+        "irisSize": -0.25,
+        "browHeight": 0.5,
+        "browThick": -0.45,
+        "browArch": 0.4,
+        "frameThick": -0.15
+      }
+    },
+    "mode": "cartoon"
+  },
+  "addons": {
+    "packs": []
+  },
+  "voice": {
+    "speak": true,
+    "name": "en_US-hfc_female-medium",
+    "speed": 1.0
+  },
+  "units": "imperial",
+  "github": {
+    "folder": "",
+    "remote": ""
+  },
+  "speed": {
+    "free_gpu": true
+  },
+  "convert": {
+    "use_gpu": true,
+    "ffmpeg": ""
+  },
+  "history_turns": 6,
+  "debug": false,
+  "upgraded": [
+    "brain-qwen3",
+    "condensed-history",
+    "low-memory",
+    "answer-room",
+    "witch-name",
+    "witch-look"
+  ]
+}
